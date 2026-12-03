@@ -1,0 +1,27 @@
+{
+  "name": "bookmax",
+  "version": "2.0.0",
+  "description": "BookMax — PostEx + Trax booking portal for Netlify",
+  "directories": {
+    "lib": "lib"
+  },
+  "scripts": {
+    "local": "node scripts/dev-server.mjs",
+    "mock": "node scripts/mock-couriers.mjs",
+    "dev": "npx netlify-cli dev"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  },
+  "devDependencies": {
+    "express": "^5.3.0",
+    "pdf-lib": "^1.17.1",
+    "xlsx": "^0.18.5"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}
