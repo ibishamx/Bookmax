@@ -2,19 +2,20 @@
   "name": "bookmax",
   "version": "2.0.0",
   "description": "BookMax — PostEx + Trax booking portal for Netlify",
-  "directories": {
-    "lib": "lib"
-  },
   "scripts": {
     "local": "node scripts/dev-server.mjs",
     "mock": "node scripts/mock-couriers.mjs",
-    "dev": "npx netlify-cli dev"
+    "dev": "npx netlify-cli dev",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win"
   },
   "license": "UNLICENSED",
   "dependencies": {
     "@netlify/blobs": "^11.1.12"
   },
   "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "express": "^5.3.0",
     "pdf-lib": "^1.17.1",
     "xlsx": "^0.18.5"
@@ -23,5 +24,43 @@
   "private": true,
   "engines": {
     "node": ">=18"
+  },
+  "main": "desktop/main.mjs",
+  "author": "BookMax",
+  "build": {
+    "appId": "pk.bookmax.desktop",
+    "productName": "BookMax",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "scripts/serve.mjs",
+      "lib/**",
+      "netlify/functions/**",
+      "public/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BookMax",
+      "artifactName": "BookMax-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "BookMax-${version}-portable.exe"
+    }
   }
 }

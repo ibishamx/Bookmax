@@ -25,6 +25,26 @@ One portal for **PostEx** and **Trax (Sonic API v2.0)**:
 
 ---
 
+## 0. Windows desktop app (no Netlify needed)
+
+BookMax also runs as a normal Windows program. Everything stays on your computer.
+
+- **Install:** run `BookMax-Setup-2.0.0.exe`, or use `BookMax-2.0.0-portable.exe` without installing.
+- **Data:** settings, bookings and history are saved in `%APPDATA%\BookMax\data`.
+- **Secret key:** created automatically and protected by Windows for your user account (`%APPDATA%\BookMax\secret.bin`). There's no `APP_SECRET` to set.
+- **Moving to another PC:** copy the `%APPDATA%\BookMax` folder across. You'll need to type the PostEx and Trax API keys again, because the secret key only opens on the original Windows account.
+- **Trax webhook:** doesn't work on the desktop app, because Trax can't reach your PC. Use **Refresh statuses** instead.
+
+To build it yourself on Windows:
+
+```
+npm install
+npm run desktop     # run it without building an installer
+npm run dist:win    # makes dist\BookMax-Setup-2.0.0.exe and dist\BookMax-2.0.0-portable.exe
+```
+
+To test with fake couriers, start `npm run mock` first and set the Custom API URLs as shown in "Test it on your computer first" below. `BOOKMAX_DATA_DIR=<folder>` keeps test data apart from your real data.
+
 ## 1. Put it on Netlify (free)
 
 You need a free GitHub account and a free Netlify account.
