@@ -14,10 +14,15 @@
 <div id="auth" class="auth hidden">
   <form id="auth-form" class="auth-card">
     <div class="brand big"><span class="logo">B</span> BookMax</div>
-    <h2 id="auth-title">Sign in</h2>
+    <div class="seg wide-seg" id="auth-mode">
+      <label><input type="radio" name="mode" value="login" checked><span>Sign in</span></label>
+      <label><input type="radio" name="mode" value="signup"><span>Create account</span></label>
+    </div>
     <p id="auth-sub" class="muted"></p>
     <label>Username<input name="username" autocomplete="username" required></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required minlength="6"></label>
+    <label class="signup-only hidden">Confirm password<input name="password2" type="password" autocomplete="new-password" minlength="6"></label>
+    <label class="signup-only code-only hidden">Invite code<input name="code" autocomplete="off"></label>
     <button class="btn primary wide" type="submit" id="auth-btn">Sign in</button>
     <p id="auth-err" class="err"></p>
   </form>
@@ -37,7 +42,7 @@
       <a href="#settings" data-view="settings">⚙️ <span>Settings</span></a>
     </nav>
     <div class="side-foot">
-      <div id="env-badges"></div>
+      <div id="env-badges"><span class="acct" id="acct-name"></span></div>
       <button class="btn ghost sm" id="logout">Log out</button>
     </div>
   </aside>
@@ -271,6 +276,7 @@
           <div class="card form">
             <h3><span class="cbadge postex">PostEx</span></h3>
             <label>API Token <small class="muted" id="px-key-state"></small><input name="postex.token" type="password" autocomplete="off" placeholder="Paste PostEx token"></label>
+            <button class="btn sm ghost danger hidden" type="button" data-clear="postex">Remove saved PostEx token</button>
             <div class="row2">
               <label>Environment<select name="postex.env"><option value="live">Live</option><option value="test">Test (UAT)</option></select></label>
               <label>Custom API URL <small class="muted">(optional)</small><input name="postex.baseUrl" placeholder="https://api.postex.pk"></label>
@@ -287,6 +293,7 @@
           <div class="card form">
             <h3><span class="cbadge trax">Trax</span></h3>
             <label>API Key <small class="muted" id="tx-key-state"></small><input name="trax.apiKey" type="password" autocomplete="off" placeholder="Sonic portal → Profile → API key"></label>
+            <button class="btn sm ghost danger hidden" type="button" data-clear="trax">Remove saved Trax key</button>
             <div class="row2">
               <label>Environment<select name="trax.env"><option value="live">Live (sonic.pk)</option><option value="test">Test (app.sonic.pk)</option></select></label>
               <label>Custom API URL <small class="muted">(optional)</small><input name="trax.baseUrl" placeholder="https://sonic.pk"></label>
@@ -344,11 +351,11 @@
           </details>
         </div>
         <form id="pw-form" class="card form">
-          <h3>Login</h3>
-          <label>Username<input name="username" autocomplete="username"></label>
+          <h3>Your account: <span id="acct-name2"></span></h3>
+          <p class="muted sm">Your API keys, settings and orders belong to this account only. Other people should create their own account.</p>
           <label>Current password<input name="current" type="password" required autocomplete="current-password"></label>
           <label>New password<input name="next" type="password" required minlength="6" autocomplete="new-password"></label>
-          <div class="actions"><button class="btn" type="submit">Update login</button></div>
+          <div class="actions"><button class="btn" type="submit">Change password</button></div>
           <p id="pw-msg" class="muted"></p>
         </form>
       </div>

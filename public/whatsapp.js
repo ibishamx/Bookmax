@@ -287,9 +287,9 @@ $('#wa-results').addEventListener('click', e => {
   state.wa.splice(+e.target.closest('.wa-card').dataset.i, 1); renderWa();
 });
 $('#wa-analyse').onclick = waAnalyse;
-$('#wa-clear').onclick = () => { $('#wa-text').value = ''; state.wa = []; renderWa(); try { localStorage.removeItem('bm2_wa_text'); } catch (_) {} };
-$('#wa-text').addEventListener('input', () => { try { localStorage.setItem('bm2_wa_text', $('#wa-text').value); } catch (_) {} });
-try { $('#wa-text').value = localStorage.getItem('bm2_wa_text') || ''; } catch (_) {}
+$('#wa-clear').onclick = () => { $('#wa-text').value = ''; state.wa = []; renderWa(); try { localStorage.removeItem('bm2_wa_text:' + state.account); } catch (_) {} };
+$('#wa-text').addEventListener('input', () => { try { if (state.account) localStorage.setItem('bm2_wa_text:' + state.account, $('#wa-text').value); } catch (_) {} });
+
 $('#wa-sample').onclick = () => {
   $('#wa-text').value = `[03/12/2026, 10:14 AM] Ayesha: Name: Ayesha Khan
 Address: House 12, Street 4, Gulberg III
