@@ -63,7 +63,7 @@ You need a free GitHub account and a free Netlify account.
    2. Key: `APP_SECRET`. Value: 32 or more random characters. You can generate one at <https://www.random.org/strings/> or with `openssl rand -hex 32`.
    3. Go to **Deploys → Trigger deploy → Deploy site**.
    4. Keep this value safe. If it changes, your saved API keys can't be read and you have to enter them again.
-4. **Create your login:** open the site and create the admin username and password straight away. The first visitor creates it.
+4. **Create your account:** open the site, choose **Create account** and pick a username and password.
 5. **Add your couriers:**
    - **PostEx token:** from PostEx.
    - **Trax API key:** in the Sonic portal, click your company name at the top right, go to Profile, and the key is at the bottom.
@@ -79,6 +79,14 @@ npx netlify-cli deploy --prod
 ```
 
 After deploying this way, add `APP_SECRET` in the Netlify dashboard as in step 3.
+
+## Accounts (each person has their own)
+
+- Anyone who opens BookMax chooses **Create account**. Every account has its **own** PostEx/Trax keys, settings, order history, Trax webhook URL and saved drafts. A new account always starts empty.
+- **To control who can sign up:** in Netlify, add the environment variable `SIGNUP_CODE` (any word, e.g. `shop2026`) and redeploy. The sign-up form then asks for that invite code. Without `SIGNUP_CODE`, anyone with the link can create an account; they use their own courier keys, but their usage counts toward your Netlify plan.
+- **Remove saved keys:** Settings → **Remove saved PostEx token / Trax key**.
+- **Changing your password** signs your account out on every other PC.
+- **Upgrading from the single-login version:** your old login becomes the first account and keeps its keys and history. Usernames are not case-sensitive.
 
 ## 2. Connect your domain
 

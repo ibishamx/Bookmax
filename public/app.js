@@ -48,6 +48,7 @@ $('#modal-x').onclick = closeModal;
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
 /* ---------------- auth & boot ---------------- */
+const authState = { signupNeedsCode: false };
 async function boot() {
   let st;
   try { st = await api('GET', '/api/auth/state'); }
@@ -55,25 +56,45 @@ async function boot() {
     if (e.data?.details?.setup === 'APP_SECRET' || /APP_SECRET/.test(e.message)) { $('#fatal-msg').textContent = e.message; $('#fatal').classList.remove('hidden'); return; }
     throw e;
   }
-  if (!st.loggedIn) return showAuth(st.setupRequired);
+  authState.signupNeedsCode = st.signupNeedsCode;
+  if (!st.loggedIn) return showAuth(!st.hasUsers);
+  state.account = st.user;
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
+  restoreDraft();
+  try { $('#wa-text').value = localStorage.getItem('bm2_wa_text:' + state.account) || ''; } catch (_) {}
   await loadSettings();
   route();
   await Promise.all(COURIER_KEYS.map(c => loadMeta(c)));
   setSingleCourier(state.settings.general.defaultCourier);
 }
-function showAuth(setup) {
-  $('#app').classList.add('hidden'); $('#auth').classList.remove('hidden');
-  $('#auth-title').textContent = setup ? 'Create admin login' : 'Sign in';
-  $('#auth-sub').textContent = setup ? 'First run: choose the username and password for BookMax.' : '';
-  $('#auth-btn').textContent = setup ? 'Create & continue' : 'Sign in';
-  $('#auth-form').dataset.setup = setup ? '1' : '';
+function setAuthMode(mode) {
+  const signup = mode === 'signup';
+  $(`#auth-mode [value=${mode}]`).checked = true;
+  $$('.signup-only').forEach(el => el.classList.toggle('hidden', !signup || (el.classList.contains('code-only') && !authState.signupNeedsCode)));
+  $('#auth-btn').textContent = signup ? 'Create account' : 'Sign in';
+  $('#auth-sub').textContent = signup ? 'Your own account: your own PostEx & Trax keys, settings and orders.' : '';
+  $('#auth-form').password.autocomplete = signup ? 'new-password' : 'current-password';
+  $('#auth-err').textContent = '';
 }
+function showAuth(firstRun) {
+  // leaving an account: forget everything that belonged to it on this screen
+  state.account = null; state.settings = null; state.rows = []; state.history = []; state.orders = []; state.wa = [];
+  state.ordSel.clear(); state.histSel.clear();
+  $('#wa-text').value = ''; $('#wa-results').innerHTML = ''; $('#print-list').value = '';
+  $('#single-results').className = 'muted'; $('#single-results').textContent = 'Nothing booked yet.';
+  $('#ord-table tbody').innerHTML = ''; $('#hist-table tbody').innerHTML = ''; closeModal();
+  $('#app').classList.add('hidden'); $('#auth').classList.remove('hidden');
+  setAuthMode(firstRun ? 'signup' : 'login');
+}
+$('#auth-mode').addEventListener('change', e => setAuthMode(e.target.value));
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault(); $('#auth-err').textContent = '';
-  const f = new FormData(e.target);
-  try { await api('POST', e.target.dataset.setup ? '/api/auth/setup' : '/api/auth/login', { username: f.get('username'), password: f.get('password') }); e.target.reset(); boot(); }
-  catch (err) { $('#auth-err').textContent = err.message; }
+  const f = new FormData(e.target), signup = f.get('mode') === 'signup';
+  if (signup && f.get('password') !== f.get('password2')) return ($('#auth-err').textContent = 'Passwords do not match');
+  try {
+    await api('POST', signup ? '/api/auth/signup' : '/api/auth/login', { username: f.get('username'), password: f.get('password'), code: f.get('code') });
+    e.target.reset(); setAuthMode('login'); boot();
+  } catch (err) { $('#auth-err').textContent = err.message; }
 });
 $('#logout').onclick = async () => { await api('POST', '/api/auth/logout'); location.hash = ''; showAuth(false); };
 
@@ -91,7 +112,7 @@ async function loadSettings() {
   state.settings = await api('GET', '/api/settings');
   const s = state.settings;
   const active = COURIER_KEYS.filter(c => s[c].keySet);
-  $('#env-badges').innerHTML = active.map(c => `<span>${cbadge(c)} <span class="badge ${s[c].env === 'test' ? 'uat' : 'live'}">${s[c].env === 'test' ? 'TEST' : 'LIVE'}</span></span>`).join('');
+  $('#env-badges').innerHTML = `<span class="acct">👤 ${esc(s.account || state.account || '')}</span>` + active.map(c => `<span>${cbadge(c)} <span class="badge ${s[c].env === 'test' ? 'uat' : 'live'}">${s[c].env === 'test' ? 'TEST' : 'LIVE'}</span></span>`).join('');
   const ban = $('#banner');
   if (!active.length) { ban.innerHTML = '⚠️ No courier connected yet — <a href="#settings">open Settings</a> and add a PostEx, Trax or Flaship API key.'; ban.classList.remove('hidden'); }
   else if (!s[s.general.defaultCourier]?.keySet) { ban.innerHTML = `⚠️ Your default courier (${NAME[s.general.defaultCourier]}) has no API key — <a href="#settings">open Settings</a>.`; ban.classList.remove('hidden'); }
@@ -151,8 +172,11 @@ function fillSettings() {
   $('#tx-key-state').textContent = s.trax.keySet ? `saved: ${s.trax.keyMasked} (blank = keep)` : 'not set';
   $('#fl-key-state').textContent = s.flaship.keySet ? `saved: ${s.flaship.keyMasked} (blank = keep)` : 'not set';
   $('#tx-webhook').value = s.trax.webhookUrl || '';
+  $('#acct-name2').textContent = s.account || '';
+  $('[data-clear=postex]').classList.toggle('hidden', !s.postex.keySet);
+  $('[data-clear=trax]').classList.toggle('hidden', !s.trax.keySet);
+  $('[data-clear=flaship]').classList.toggle('hidden', !s.flaship.keySet);
   fillLookups();
-  $('#pw-form').username.value = '';
 }
 $('#settings-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -173,7 +197,21 @@ $('#settings-form').addEventListener('submit', async e => {
   } catch (err) { $('#settings-msg').textContent = err.message; toast(err.message, 'bad'); }
 });
 $('#settings-form').addEventListener('click', async e => {
-  const t = e.target.closest('[data-test]'), r = e.target.closest('[data-reload]');
+  const t = e.target.closest('[data-test]'), r = e.target.closest('[data-reload]'), cl = e.target.closest('[data-clear]');
+  if (cl) {
+    const c = cl.dataset.clear;
+    if (!confirm(`Remove the saved ${NAME[c]} key from your account? You can paste a new one any time.`)) return;
+    try {
+      await api('PUT', '/api/settings', { [c]: { clearKey: true } });
+      await loadSettings(); fillSettings();
+      state.meta[c] = c === 'postex' ? { cities: [], addresses: [], orderTypes: state.meta.postex.orderTypes }
+        : c === 'flaship' ? { cities: [], addresses: [], couriers: [], services: {}, serviceTypes: [], options: [] }
+        : { cities: [], addresses: [], productTypes: [], shippingModes: [] };
+      state.cityIndex[c] = new Map(); fillLookups();
+      toast(`${NAME[c]} key removed`, 'ok');
+    } catch (err) { toast(err.message, 'bad'); }
+    return;
+  }
   if (t) {
     const c = t.dataset.test, out = $('#test-' + c); out.textContent = 'Testing…';
     try { const x = await api('GET', `/api/test/${c}`); out.innerHTML = `<span style="color:var(--ok)">✓ Connected (${x.env.toUpperCase()})</span> — ${esc(x.info)}`; }
@@ -975,14 +1013,16 @@ $('#bulk-export').onclick = () => {
 let draftT;
 function saveDraft() {
   clearTimeout(draftT);
-  draftT = setTimeout(() => { try { localStorage.setItem('bm2_bulk', JSON.stringify(state.rows.map(({ _errs, ...rest }) => rest))); } catch (_) {} }, 500);
+  draftT = setTimeout(() => { try { if (state.account) localStorage.setItem('bm2_bulk:' + state.account, JSON.stringify(state.rows.map(({ _errs, ...rest }) => rest))); } catch (_) {} }, 500);
 }
 function restoreDraft() {
   try {
-    const d = JSON.parse(localStorage.getItem('bm2_bulk') || '[]');
-    if (!Array.isArray(d) || !d.length) return;
+    state.rows = []; state.nextId = 1;
+    const d = JSON.parse(localStorage.getItem('bm2_bulk:' + state.account) || '[]');
+    if (!Array.isArray(d) || !d.length) { renderBulk(); return; }
     state.rows = d.map(x => ({ ...x, _status: x._status === 'booking' ? 'draft' : x._status, _errs: {} }));
     state.nextId = Math.max(...state.rows.map(r => r.id)) + 1;
+    renderBulk();
   } catch (_) {}
 }
 function revalidateAll() { state.rows.forEach(r => { r._errs = validate(r); }); renderBulk(); }
@@ -999,9 +1039,12 @@ $('#ord-tabs').addEventListener('change', e => {
 const ORD_COLS = [['trackingNumber', 'Tracking'], ['orderRef', 'Ref'], ['customerName', 'Customer'], ['customerPhone', 'Phone'], ['city', 'City'], ['cod', 'COD'], ['status', 'Status'], ['date', 'Date']];
 const ordVisible = () => { const q = state.ordSearch.toLowerCase(); return state.orders.filter(o => !q || ORD_COLS.some(([k]) => String(o[k] ?? '').toLowerCase().includes(q))); };
 /* ---------- WhatsApp order-fulfilment message ---------- */
-const waSent = (() => { try { return new Set(JSON.parse(localStorage.getItem('bm2_wa_sent') || '[]')); } catch (_) { return new Set(); } })();
-function markWaSent(tn) { waSent.add(tn); try { localStorage.setItem('bm2_wa_sent', JSON.stringify([...waSent].slice(-5000))); } catch (_) {} }
-const canMessage = o => !o.cancelled && !/cancel|return|expired|unbooked/i.test(o.status || '');
+/* tracking numbers already messaged, kept per account in this browser */
+const waSentKey = () => 'bm2_wa_sent:' + (state.account || '');
+const waSentSet = () => { try { return new Set(JSON.parse(localStorage.getItem(waSentKey()) || '[]')); } catch (_) { return new Set(); } };
+const waSent = { has: tn => waSentSet().has(tn) };
+function markWaSent(tn) { const s = waSentSet(); s.add(tn); try { localStorage.setItem(waSentKey(), JSON.stringify([...s].slice(-5000))); } catch (_) {} }
+const canMessage = o => !o.cancelled && !/cancel|return|expired/i.test(o.status || '');
 /** 03xxxxxxxxx → 923xxxxxxxxx for wa.me; null if it isn't a Pakistani mobile number */
 const waPhone = p => { const d = normalizePhone(p); return /^03\d{9}$/.test(d) ? '92' + d.slice(1) : null; };
 function trackLink(courier, tn) {
@@ -1158,6 +1201,5 @@ $('#print-go').onclick = () => printSlips(parseTns());
 $('#print-sheet').onclick = () => sheets(parseTns());
 
 /* ---------------- start ---------------- */
-restoreDraft();
 document.addEventListener('DOMContentLoaded', () => { boot().catch(e => toast('Could not start: ' + e.message, 'bad')); });
 window.addEventListener('load', () => { renderBulk(); syncBulkList(); });

@@ -4,6 +4,10 @@
   functions = "netlify/functions"
   command = "echo 'No build step needed'"
 
+# the Electron desktop app shares this repo; the website doesn't need Electron's binary
+[build.environment]
+  ELECTRON_SKIP_BINARY_DOWNLOAD = "1"
+
 [functions]
   node_bundler = "esbuild"
   included_files = []
