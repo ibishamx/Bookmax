@@ -338,6 +338,15 @@
             <p class="muted sm" id="test-flaship"></p>
           </div>
           <div class="card form">
+            <h3>💬 WhatsApp message</h3>
+            <p class="muted sm">Sent from the <b>WhatsApp</b> button on booked orders (Orders tab). Placeholders: {{Name}} {{Tracking ID/Tracking Link}} {{Tracking Number}} {{Items}} {{Total Amount}} {{City}} {{Order Ref}} {{Courier}}</p>
+            <label>Message template<textarea name="general.waTemplate" rows="12"></textarea></label>
+            <p class="muted sm">Tracking links (optional — <code>{tn}</code> becomes the tracking number; blank = send the tracking number instead):</p>
+            <label>PostEx<input name="general.trackUrlPostex" placeholder="https://…{tn}"></label>
+            <label>Trax<input name="general.trackUrlTrax" placeholder="https://…{tn}"></label>
+            <label>Flaship<input name="general.trackUrlFlaship" placeholder="https://…{tn}"></label>
+          </div>
+          <div class="card form">
             <h3>General</h3>
             <label>Default courier<select name="general.defaultCourier"><option value="postex">PostEx</option><option value="trax">Trax</option><option value="flaship">Flaship</option></select></label>
             <label class="chk"><input type="checkbox" name="general.autoSwitch" value="true"> If the default courier doesn't deliver to a city, switch that order to another connected courier</label>

@@ -998,12 +998,62 @@ $('#ord-tabs').addEventListener('change', e => {
 });
 const ORD_COLS = [['trackingNumber', 'Tracking'], ['orderRef', 'Ref'], ['customerName', 'Customer'], ['customerPhone', 'Phone'], ['city', 'City'], ['cod', 'COD'], ['status', 'Status'], ['date', 'Date']];
 const ordVisible = () => { const q = state.ordSearch.toLowerCase(); return state.orders.filter(o => !q || ORD_COLS.some(([k]) => String(o[k] ?? '').toLowerCase().includes(q))); };
+/* ---------- WhatsApp order-fulfilment message ---------- */
+const waSent = (() => { try { return new Set(JSON.parse(localStorage.getItem('bm2_wa_sent') || '[]')); } catch (_) { return new Set(); } })();
+function markWaSent(tn) { waSent.add(tn); try { localStorage.setItem('bm2_wa_sent', JSON.stringify([...waSent].slice(-5000))); } catch (_) {} }
+const canMessage = o => !o.cancelled && !/cancel|return|expired|unbooked/i.test(o.status || '');
+/** 03xxxxxxxxx → 923xxxxxxxxx for wa.me; null if it isn't a Pakistani mobile number */
+const waPhone = p => { const d = normalizePhone(p); return /^03\d{9}$/.test(d) ? '92' + d.slice(1) : null; };
+function trackLink(courier, tn) {
+  const g = state.settings?.general || {}, pat = { postex: g.trackUrlPostex, trax: g.trackUrlTrax, flaship: g.trackUrlFlaship }[courier];
+  return pat ? pat.replace(/\{tn\}/gi, encodeURIComponent(tn)) : '';
+}
+function fulfilmentMessage(o) {
+  const link = trackLink(o.courier, o.trackingNumber);
+  const items = clean(o.description) || (o.items ? `${o.items} item${o.items > 1 ? 's' : ''}` : 'your items');
+  const cod = Number(o.cod) || 0;
+  const v = {
+    name: clean(o.customerName) || 'there', trackingnumber: o.trackingNumber, trackingid: o.trackingNumber, trackinglink: link || o.trackingNumber,
+    'trackingid/trackinglink': link || o.trackingNumber, items, totalamount: cod ? `Rs ${cod.toLocaleString('en-PK')}` : 'Rs 0 (paid)',
+    total: cod ? `Rs ${cod.toLocaleString('en-PK')}` : 'Rs 0 (paid)', city: clean(o.city), destination: clean(o.city), orderref: clean(o.orderRef), order: clean(o.orderRef),
+    courier: o.via ? flCourierName(o.via) : NAME[o.courier] || '',
+  };
+  const tpl = state.settings?.general.waTemplate || '';
+  return tpl.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (m, k) => { const key = k.toLowerCase().replace(/\s+/g, ''); return key in v ? v[key] : m; });
+}
+const clean = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+async function openWhatsApp(o) {
+  // live order lists don't include the products — fetch them from tracking once
+  if (!o.description && !o._detailed) {
+    try { const d = await api('GET', `/api/track/${o.courier}/${encodeURIComponent(o.trackingNumber)}`); for (const k of ['description', 'items', 'customerName', 'city', 'cod', 'customerPhone']) if (!o[k] && d[k]) o[k] = d[k]; } catch (_) {}
+    o._detailed = true;
+  }
+  const phone = waPhone(o.customerPhone);
+  modal(`<h2>💬 WhatsApp ${esc(o.customerName || '')}</h2>
+    <p class="muted sm">${phone ? `To +${phone}` : `<span class="err">"${esc(o.customerPhone || '')}" isn't a valid mobile number — fix it below.</span>`} · ${cbadge(o.courier)} ${esc(o.trackingNumber)}</p>
+    <div class="form">
+      <label>Phone<input id="wa-to" value="${esc(normalizePhone(o.customerPhone) || o.customerPhone || '')}" inputmode="tel"></label>
+      <label>Message <small class="muted">(edit the template in Settings → WhatsApp message)</small><textarea id="wa-msg" rows="12">${esc(fulfilmentMessage(o))}</textarea></label>
+      <div class="actions"><a class="btn primary" id="wa-open" target="_blank" rel="noopener">Open in WhatsApp</a><button class="btn ghost" id="wa-copy" type="button">Copy message</button></div>
+      <p class="muted sm">WhatsApp opens with the message filled in — press Send there.</p>
+    </div>`);
+  const upd = () => { const p = waPhone($('#wa-to').value); $('#wa-open').href = p ? `https://wa.me/${p}?text=${encodeURIComponent($('#wa-msg').value)}` : '#'; $('#wa-open').classList.toggle('disabled', !p); };
+  $('#wa-to').oninput = upd; $('#wa-msg').oninput = upd; upd();
+  $('#wa-open').onclick = e => { if (!waPhone($('#wa-to').value)) { e.preventDefault(); return toast('Enter a valid mobile number (03xxxxxxxxx)', 'bad'); } markWaSent(o.trackingNumber); renderOrders(); };
+  $('#wa-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#wa-msg').value); toast('Message copied', 'ok'); } catch (_) { toast('Copy failed — select the text and copy it', 'bad'); } };
+}
+$('#ord-table').addEventListener('click', e => {
+  const b = e.target.closest('[data-wa]'); if (!b) return;
+  const o = state.orders.find(x => x.trackingNumber === b.dataset.wa); if (o) openWhatsApp(o);
+});
+
 function renderOrders() {
   const vis = ordVisible();
-  $('#ord-table thead').innerHTML = `<tr><th class="c-sel"><input type="checkbox" id="ord-all"></th>${ORD_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr>`;
+  $('#ord-table thead').innerHTML = `<tr><th class="c-sel"><input type="checkbox" id="ord-all"></th>${ORD_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr>`;
   $('#ord-table tbody').innerHTML = vis.map(o => `<tr><td class="c-sel"><input type="checkbox" data-tn="${esc(o.trackingNumber)}" ${state.ordSel.has(o.trackingNumber) ? 'checked' : ''}></td>
     <td><span class="tn" data-track="${esc(o.trackingNumber)}" data-courier="${o.courier}">${esc(o.trackingNumber)}</span>${o.viaName ? ` <span class="muted sm">${esc(o.viaName)}</span>` : ''}${o.cancelled ? ' <span class="pill red">cancelled</span>' : ''}</td><td>${esc(o.orderRef)}</td><td>${esc(o.customerName)}</td>
-    <td>${esc(o.customerPhone)}</td><td>${esc(o.city)}</td><td>${esc(o.cod)}</td><td>${statusPill(o.status)}</td><td>${esc(String(o.date || '').slice(0, 16))}</td></tr>`).join('');
+    <td>${esc(o.customerPhone)}</td><td>${esc(o.city)}</td><td>${esc(o.cod)}</td><td>${statusPill(o.status)}</td><td>${esc(String(o.date || '').slice(0, 16))}</td>
+    <td>${canMessage(o) ? `<button class="btn sm wa-btn ${waSent.has(o.trackingNumber) ? 'sent' : ''}" data-wa="${esc(o.trackingNumber)}" title="Send the order-on-its-way message on WhatsApp">${waSent.has(o.trackingNumber) ? '✓ Sent' : '💬 WhatsApp'}</button>` : ''}</td></tr>`).join('');
   $('#ord-empty').classList.toggle('hidden', state.orders.length > 0);
   $('#ord-all').checked = vis.length > 0 && vis.every(o => state.ordSel.has(o.trackingNumber));
   $('#ord-all').onchange = e => { vis.forEach(o => (e.target.checked ? state.ordSel.add(o.trackingNumber) : state.ordSel.delete(o.trackingNumber))); renderOrders(); };

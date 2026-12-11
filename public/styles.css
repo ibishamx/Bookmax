@@ -170,6 +170,9 @@ input[type=checkbox]{width:auto}
 .cbadge.postex{background:#16181d;color:#fff}
 .cbadge.trax{background:#1d4ed8;color:#fff}
 .cbadge.flaship{background:#0f766e;color:#fff}
+.btn.wa-btn{background:#25d366;border-color:#25d366;color:#fff;white-space:nowrap}
+.btn.wa-btn.sent{background:#fff;color:#128c4a;border-color:#9fe3b8}
+.btn.disabled{opacity:.5;pointer-events:auto}
 #env-badges{display:flex;flex-direction:column;gap:4px;font-size:11px}
 #env-badges .badge{font-size:10.5px}
 form[data-courier=postex] .only-trax:not(.only-postex), form[data-courier=trax] .only-postex:not(.only-trax),

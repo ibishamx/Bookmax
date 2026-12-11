@@ -14,6 +14,7 @@ One portal for **PostEx**, **Trax (Sonic API v2.0)** and **Flaship** (one API ke
   - PostEx orders come live from your PostEx account.
   - Trax orders come from BookMax's own history, because Trax has no order-list API. A "Refresh statuses" button updates them.
   - Flaship orders come live from your Flaship account, with a status filter.
+- **WhatsApp order message:** booked rows on the Orders tab have a **💬 WhatsApp** button. It opens WhatsApp with an "order on its way" message (name, items, total, tracking number or link, city) filled in from a template you edit in Settings. You press Send. Rows you already messaged show ✓ Sent.
 - **Booked Here:** every booking from all couriers. Reprint a whole bulk batch in one click.
 - **Print by Tracking:** paste `CX-…` (PostEx) numbers together with Trax or Flaship numbers. A switch says whether the non-PostEx numbers are Trax or Flaship.
 - **Tracking:** a journey timeline, payment status, Trax charges, Trax re-attempt / return-confirm / intercept requests, and Flaship shipper advice (re-attempt, return, hold).
