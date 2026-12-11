@@ -8,6 +8,7 @@ import { courierOf, getMeta, bookOrder, checkDuplicates, listBookings, markCance
 import { store } from '../../lib/store.mjs';
 import * as postex from '../../lib/postex.mjs';
 import * as trax from '../../lib/trax.mjs';
+import * as flaship from '../../lib/flaship.mjs';
 import crypto from 'node:crypto';
 
 const routes = [];
@@ -89,6 +90,12 @@ on('GET', '/api/postex/orders', async ({ s, url }) => {
   return json(await postex.list(s, q.get('from'), q.get('to'), q.get('status') || '0'));
 });
 
+on('GET', '/api/flaship/orders', async ({ s, url }) => {
+  const q = url.searchParams;
+  if (!q.get('from') || !q.get('to')) throw new HttpError(400, 'from and to dates are required');
+  return json(await flaship.list(s, q.get('from'), q.get('to'), q.get('status') || '', Math.max(1, parseInt(q.get('page'), 10) || 1)));
+});
+
 /* ---------------- tracking & actions ---------------- */
 on('GET', '/api/track/:courier/:tn', async ({ s, p }) => json(await courierOf(p.courier).track(s, decodeURIComponent(p.tn))));
 on('GET', '/api/status/:courier/:tn', async ({ s, p }) => {
@@ -107,6 +114,7 @@ on('POST', '/api/cancel', async ({ s, req }) => {
   return json({ ok: true });
 });
 on('POST', '/api/trax/request', async ({ s, req }) => json({ ok: true, message: await trax.request(s, await body(req)) }));
+on('POST', '/api/flaship/advice', async ({ s, req }) => json({ ok: true, message: await flaship.advice(s, await body(req)) }));
 on('POST', '/api/trax/rate', async ({ s, req }) => json(await trax.rate(s, await body(req))));
 on('POST', '/api/trax/pickup-address', async ({ s, req }) => {
   const id = await trax.addPickup(s, await body(req));
@@ -124,6 +132,17 @@ on('GET', '/api/labels/trax', async ({ s, url }) => {
   const tn = clean(url.searchParams.get('tn'));
   if (!tn) throw new HttpError(400, 'tn required');
   return pdf(await trax.label(s, tn), `trax-${tn}.pdf`);
+});
+on('GET', '/api/labels/flaship', async ({ s, url }) => {
+  const tns = tnList(url.searchParams.get('tns'));
+  if (!tns.length || tns.length > 25) throw new HttpError(400, 'Send 1–25 Flaship tracking numbers');
+  return pdf(await flaship.labels(s, tns), 'flaship-slips.pdf');
+});
+on('POST', '/api/flaship/load-sheet', async ({ s, req }) => {
+  const b = await body(req);
+  const tns = tnList([].concat(b.trackingNumbers || []).join(','));
+  if (!tns.length || tns.length > 200) throw new HttpError(400, 'Send 1–200 tracking numbers per Flaship loadsheet');
+  return pdf(await flaship.loadSheet(s, tns), 'flaship-loadsheet.pdf');
 });
 on('POST', '/api/postex/load-sheet', async ({ s, req }) => {
   const b = await body(req);

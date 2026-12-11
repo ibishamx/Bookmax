@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BookMax — PostEx & Trax Booking</title>
+<title>BookMax — PostEx, Trax & Flaship Booking</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f26522'/><text x='16' y='23' font-family='Arial' font-weight='900' font-size='19' fill='white' text-anchor='middle'>B</text></svg>">
 <link rel="stylesheet" href="/styles.css">
 </head>
@@ -47,12 +47,13 @@
 
     <!-- SINGLE -->
     <section id="view-single" class="view">
-      <header class="vh"><div><h1>Single Booking</h1><p class="muted">Book one order with PostEx or Trax and print its slip.</p></div></header>
+      <header class="vh"><div><h1>Single Booking</h1><p class="muted">Book one order with PostEx, Trax or Flaship and print its slip.</p></div></header>
       <div class="grid2">
         <form id="single-form" class="card form">
           <div class="seg" id="single-courier">
             <label><input type="radio" name="courier" value="postex"><span>PostEx</span></label>
             <label><input type="radio" name="courier" value="trax"><span>Trax</span></label>
+            <label><input type="radio" name="courier" value="flaship"><span>Flaship</span></label>
           </div>
           <div class="row2">
             <label>Order Ref *<input name="orderRef" required></label>
@@ -61,7 +62,7 @@
           <div class="row3">
             <label>Customer Name *<input name="customerName" required></label>
             <label>Phone * <small class="muted">03xxxxxxxxx</small><input name="customerPhone" required inputmode="tel"></label>
-            <label class="only-trax">Phone 2<input name="customerPhone2" inputmode="tel"></label>
+            <label class="only-trax only-flaship">Phone 2<input name="customerPhone2" inputmode="tel"></label>
           </div>
           <label>Delivery Address *<textarea name="address" rows="2" required></textarea></label>
           <div class="row3">
@@ -71,7 +72,7 @@
           </div>
           <label>Description<input name="description" placeholder="e.g. 2x Lawn Suit (M), 1x Dupatta"></label>
           <div class="row3">
-            <label><span class="only-postex">Order Type</span><span class="only-trax">Product Type</span><select name="ptype"></select></label>
+            <label><span class="only-postex">Order Type</span><span class="only-trax">Product Type</span><span class="only-flaship">Courier &amp; service</span><select name="ptype"></select></label>
             <label>Pickup Address<select name="pickupId"></select></label>
             <label class="only-postex">Pieces / AWB<input name="invoiceDivision" type="number" min="1" value="1"></label>
             <label class="only-trax">Shipping Mode<select name="shippingModeId"></select></label>
@@ -96,7 +97,7 @@
     <!-- BULK -->
     <section id="view-bulk" class="view">
       <header class="vh">
-        <div><h1>Bulk Booking</h1><p class="muted">Excel / CSV / Shopify export → fix anything in the grid → book on PostEx or Trax → print every slip in one PDF.</p></div>
+        <div><h1>Bulk Booking</h1><p class="muted">Excel / CSV / Shopify export → fix anything in the grid → book on PostEx, Trax or Flaship → print every slip in one PDF.</p></div>
         <div class="hbtns">
           <button class="btn ghost" id="bulk-template">⬇ Template</button>
           <label class="btn primary">⬆ Import file<input type="file" id="bulk-file" accept=".xlsx,.xls,.csv" hidden></label>
@@ -121,7 +122,7 @@
         <table class="grid" id="bulk-grid"><thead></thead><tbody></tbody></table>
         <div id="bulk-empty" class="empty">
           <p><b>No rows yet.</b> Import an Excel/CSV file, a Shopify <i>Orders → Export</i> CSV, paste from WhatsApp, or add rows by hand.</p>
-          <p class="muted">Tip: download the template to see the columns. A "Courier" column (PostEx / Trax) is optional.</p>
+          <p class="muted">Tip: download the template to see the columns. A "Courier" column (PostEx / Trax / Flaship) is optional. For Flaship, the Type column picks the courier and service, e.g. "Leopard overnight".</p>
         </div>
       </div>
       <div class="stickybar">
@@ -143,7 +144,7 @@
       <div class="wa-layout">
         <div class="card form wa-input">
           <label>Courier for these orders
-            <select id="wa-courier"><option value="">Default courier</option><option value="postex">PostEx</option><option value="trax">Trax</option></select>
+            <select id="wa-courier"><option value="">Default courier</option><option value="postex">PostEx</option><option value="trax">Trax</option><option value="flaship">Flaship</option></select>
           </label>
           <label>WhatsApp messages
             <textarea id="wa-text" rows="16" placeholder="Paste here. Separate orders with an empty line, or paste a WhatsApp chat export."></textarea>
@@ -165,10 +166,11 @@
 
     <!-- ORDERS -->
     <section id="view-orders" class="view">
-      <header class="vh"><div><h1>Orders</h1><p class="muted">PostEx: live from your PostEx account. Trax: orders booked from BookMax (Trax has no order-list API) with live status refresh.</p></div></header>
+      <header class="vh"><div><h1>Orders</h1><p class="muted">PostEx and Flaship: live from your account. Trax: orders booked from BookMax (Trax has no order-list API) with live status refresh.</p></div></header>
       <div class="seg tabs" id="ord-tabs">
         <label><input type="radio" name="ordc" value="postex" checked><span>PostEx</span></label>
         <label><input type="radio" name="ordc" value="trax"><span>Trax</span></label>
+        <label><input type="radio" name="ordc" value="flaship"><span>Flaship</span></label>
       </div>
       <div class="card toolbar">
         <div class="tgroup">
@@ -179,6 +181,11 @@
             <option value="4">Out For Delivery</option><option value="5">Delivered</option><option value="6">Returned</option><option value="7">Un-Assigned</option>
             <option value="8">Expired</option><option value="9">Under Review</option><option value="15">Picked</option><option value="16">Out For Return</option>
             <option value="17">Attempted</option><option value="18">En-Route to Warehouse</option>
+          </select>
+          <select id="ord-fstatus" class="sm hidden">
+            <option value="">All statuses</option><option value="BOOKED">Booked</option><option value="IN_TRANSIT">In transit</option>
+            <option value="OUT_FOR_DELIVERY">Out for delivery</option><option value="DELIVERED">Delivered</option><option value="SHIPPER_ADVISE">Needs your advice</option>
+            <option value="RETURN_IN_TRANSIT">Return in transit</option><option value="RETURN_RECEIVED">Returned</option><option value="CANCELLED">Cancelled</option>
           </select>
           <button class="btn primary sm" id="ord-load">Load</button>
           <button class="btn sm hidden" id="ord-refresh">↻ Refresh statuses</button>
@@ -203,12 +210,12 @@
 
     <!-- HISTORY -->
     <section id="view-history" class="view">
-      <header class="vh"><div><h1>Booked Here</h1><p class="muted">Everything booked from BookMax, both couriers — reprint any batch in one click.</p></div></header>
+      <header class="vh"><div><h1>Booked Here</h1><p class="muted">Everything booked from BookMax, all couriers — reprint any batch in one click.</p></div></header>
       <div class="card toolbar">
         <div class="tgroup">
           <label class="inl">From <input type="date" id="hist-from" class="sm"></label>
           <label class="inl">To <input type="date" id="hist-to" class="sm"></label>
-          <select id="hist-courier" class="sm"><option value="">Both couriers</option><option value="postex">PostEx</option><option value="trax">Trax</option></select>
+          <select id="hist-courier" class="sm"><option value="">All couriers</option><option value="postex">PostEx</option><option value="trax">Trax</option><option value="flaship">Flaship</option></select>
           <button class="btn primary sm" id="hist-load">Load</button>
           <select id="hist-batch" class="sm"></select>
         </div>
@@ -231,12 +238,13 @@
 
     <!-- PRINT -->
     <section id="view-print" class="view">
-      <header class="vh"><div><h1>Print by Tracking Numbers</h1><p class="muted">Paste PostEx (CX-…) and Trax (digits) tracking numbers together — BookMax sorts them by courier.</p></div></header>
+      <header class="vh"><div><h1>Print by Tracking Numbers</h1><p class="muted">Paste PostEx (CX-…) numbers together with Trax or Flaship numbers — BookMax sorts them by courier.</p></div></header>
       <div class="card form">
         <textarea id="print-list" rows="12" placeholder="CX-12345678901&#10;202212000123"></textarea>
         <div class="actions">
           <button class="btn primary" id="print-go">🖨 Print slips</button>
           <button class="btn" id="print-sheet">Load / receiving sheet</button>
+          <label class="inl muted sm">Numbers without CX- are <select id="print-digits" class="sm"><option value="trax">Trax</option><option value="flaship">Flaship</option></select></label>
           <span class="muted" id="print-count"></span>
         </div>
       </div>
@@ -313,9 +321,26 @@
             <p class="muted sm" id="test-trax"></p>
           </div>
           <div class="card form">
+            <h3><span class="cbadge flaship">Flaship</span> <small class="muted">TCS · Leopard · M&amp;P · Trax with one key</small></h3>
+            <label>API Key <small class="muted" id="fl-key-state"></small><input name="flaship.apiKey" type="password" autocomplete="off" placeholder="Flaship portal → Integration → API key"></label>
+            <label>Custom API URL <small class="muted">(optional)</small><input name="flaship.baseUrl" placeholder="https://partners.flaship.pk/api/integration"></label>
+            <label>Default pickup location<select name="flaship.defaultPickup" class="sel-pickups-flaship"></select></label>
+            <div class="row2">
+              <label>Default courier<select name="flaship.courierCode" class="sel-fl-couriers"></select></label>
+              <label>Default service<select name="flaship.serviceType" class="sel-fl-services"></select></label>
+            </div>
+            <div class="row2">
+              <label>Label paper<select name="flaship.paper"><option value="a4">A4</option><option value="thermal">Thermal</option></select></label>
+              <label>Labels per page<select name="flaship.perPage"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+            </div>
+            <p class="muted sm">In bulk and WhatsApp booking, the <b>Type</b> column picks the courier per order, e.g. "Leopard overnight".</p>
+            <div class="actions"><button class="btn sm" type="button" data-test="flaship">Test connection</button><button class="btn sm ghost" type="button" data-reload="flaship">Reload cities & pickups</button></div>
+            <p class="muted sm" id="test-flaship"></p>
+          </div>
+          <div class="card form">
             <h3>General</h3>
-            <label>Default courier<select name="general.defaultCourier"><option value="postex">PostEx</option><option value="trax">Trax</option></select></label>
-            <label class="chk"><input type="checkbox" name="general.autoSwitch" value="true"> If the default courier doesn't deliver to a city, switch that order to the other courier</label>
+            <label>Default courier<select name="general.defaultCourier"><option value="postex">PostEx</option><option value="trax">Trax</option><option value="flaship">Flaship</option></select></label>
+            <label class="chk"><input type="checkbox" name="general.autoSwitch" value="true"> If the default courier doesn't deliver to a city, switch that order to another connected courier</label>
             <div class="row2">
               <label>Default weight (kg)<input name="general.defaultWeight" type="number" step="0.1" min="0.1"></label>
               <label>Default items<input name="general.defaultItems" type="number" min="1"></label>
@@ -325,7 +350,7 @@
               <label>Booking speed <small class="muted">(parallel)</small><input name="general.bookingConcurrency" type="number" min="1" max="8"></label>
               <label>Print speed <small class="muted">(parallel)</small><input name="general.printConcurrency" type="number" min="1" max="8"></label>
             </div>
-            <label class="chk"><input type="checkbox" name="general.mergeCouriers" value="true"> Put PostEx and Trax slips in one PDF</label>
+            <label class="chk"><input type="checkbox" name="general.mergeCouriers" value="true"> Put all couriers' slips in one PDF</label>
           </div>
         </div>
         <div class="actions savebar"><button class="btn primary" type="submit">Save settings</button><span id="settings-msg" class="muted"></span></div>
@@ -343,6 +368,7 @@
             </form>
           </details>
         </div>
+        <div class="card"><h3>Flaship pickup locations</h3><div id="addr-flaship" class="muted">—</div><p class="muted sm">Add or edit pickup locations in the Flaship portal, then press Reload.</p></div>
         <form id="pw-form" class="card form">
           <h3>Login</h3>
           <label>Username<input name="username" autocomplete="username"></label>
@@ -365,7 +391,10 @@
 <datalist id="dl-pick-trax"></datalist>
 <datalist id="dl-ptype-postex"></datalist>
 <datalist id="dl-ptype-trax"></datalist>
-<datalist id="dl-courier"><option value="PostEx"><option value="Trax"></datalist>
+<datalist id="dl-cities-flaship"></datalist>
+<datalist id="dl-pick-flaship"></datalist>
+<datalist id="dl-ptype-flaship"></datalist>
+<datalist id="dl-courier"><option value="PostEx"><option value="Trax"><option value="Flaship"></datalist>
 
 <script src="/vendor/xlsx.full.min.js" defer></script>
 <script src="/vendor/pdf-lib.min.js" defer></script>

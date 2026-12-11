@@ -169,9 +169,13 @@ input[type=checkbox]{width:auto}
 .cbadge{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;letter-spacing:.02em;white-space:nowrap}
 .cbadge.postex{background:#16181d;color:#fff}
 .cbadge.trax{background:#1d4ed8;color:#fff}
+.cbadge.flaship{background:#0f766e;color:#fff}
 #env-badges{display:flex;flex-direction:column;gap:4px;font-size:11px}
 #env-badges .badge{font-size:10.5px}
-form[data-courier=postex] .only-trax, form[data-courier=trax] .only-postex{display:none!important}
+form[data-courier=postex] .only-trax:not(.only-postex), form[data-courier=trax] .only-postex:not(.only-trax),
+form[data-courier=postex] .only-flaship:not(.only-postex), form[data-courier=trax] .only-flaship:not(.only-trax),
+form[data-courier=flaship] .only-postex:not(.only-flaship), form[data-courier=flaship] .only-trax:not(.only-flaship){display:none!important}
+form:not([data-courier=flaship]) span.only-flaship{display:none!important}
 label.chk{flex-direction:row;align-items:center;gap:8px;font-weight:600}
 label.chk input{width:auto}
 .copyrow{display:flex;gap:6px}
@@ -182,6 +186,7 @@ label.chk input{width:auto}
 .grid td select{border:0;border-radius:0;padding:7px 4px;background:transparent;font-size:12.5px;font-weight:700;width:76px}
 .grid td.c-cour.postex select{color:#16181d}
 .grid td.c-cour.trax select{color:#1d4ed8}
+.grid td.c-cour.flaship select{color:#0f766e}
 .kvt{width:100%;font-size:13px;margin-top:8px}
 .kvt td{padding:5px 8px;border-bottom:1px solid #f0f1f3;white-space:normal}
 .kvt td:first-child{color:var(--muted);text-transform:capitalize;width:45%}

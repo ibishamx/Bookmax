@@ -1,26 +1,27 @@
-# BookMax: PostEx + Trax booking portal (Netlify, free plan)
+# BookMax: PostEx + Trax + Flaship booking portal (Netlify, free plan)
 
-One portal for **PostEx** and **Trax (Sonic API v2.0)**:
+One portal for **PostEx**, **Trax (Sonic API v2.0)** and **Flaship** (one API key for TCS, Leopard, M&P, Trax and the other couriers on your Flaship account):
 
-- **Single Booking:** choose PostEx or Trax, book, and print the slip. For Trax there's also a rate check.
+- **Single Booking:** choose PostEx, Trax or Flaship, book, and print the slip. For Trax there's also a rate check.
 - **Bulk Booking:**
   - Import Excel/CSV or a Shopify orders export.
   - Edit every cell, including a **Courier** column on each row. "Set for selected" changes many rows at once.
   - Book hundreds of orders with a live progress bar.
 - **WhatsApp Booking:** paste messages in any format. BookMax pulls out the name, phone, address, city, COD, items and email, and you check each order before sending it to the grid.
 - **300–500+ slips in one PDF:** PostEx and Trax slips can be merged together or kept in separate files. A bad tracking number is skipped without blocking the rest.
-- **Sheets:** PostEx load sheets and Trax receiving sheets.
+- **Sheets:** PostEx load sheets, Trax receiving sheets and Flaship loadsheets (one per courier).
 - **Orders:**
   - PostEx orders come live from your PostEx account.
   - Trax orders come from BookMax's own history, because Trax has no order-list API. A "Refresh statuses" button updates them.
-- **Booked Here:** every booking from both couriers. Reprint a whole bulk batch in one click.
-- **Print by Tracking:** paste any mix of `CX-…` (PostEx) and numeric (Trax) tracking numbers.
-- **Tracking:** a journey timeline, payment status, Trax charges, and Trax re-attempt / return-confirm / intercept requests.
+  - Flaship orders come live from your Flaship account, with a status filter.
+- **Booked Here:** every booking from all couriers. Reprint a whole bulk batch in one click.
+- **Print by Tracking:** paste `CX-…` (PostEx) numbers together with Trax or Flaship numbers. A switch says whether the non-PostEx numbers are Trax or Flaship.
+- **Tracking:** a journey timeline, payment status, Trax charges, Trax re-attempt / return-confirm / intercept requests, and Flaship shipper advice (re-attempt, return, hold).
 - **Trax Rate Calculator.**
 - **Settings:**
-  - Both API keys, stored **encrypted**.
+  - All API keys, stored **encrypted**.
   - **All** pickup addresses for each courier, defaults, and default remarks.
-  - An auto-switch rule: *if the default courier doesn't deliver to a city, use the other one*.
+  - An auto-switch rule: *if the default courier doesn't deliver to a city, use another connected one*. For Flaship it also moves the order to a Flaship courier that serves the city.
   - A Trax webhook URL for live status updates.
 
 ---
@@ -93,6 +94,16 @@ In Settings, the Trax card shows a **Webhook URL**. Copy it, then in the Sonic p
 
 ---
 
+## 4. Flaship (optional)
+
+1. In the Flaship portal, create an Integration API key.
+2. In BookMax → Settings → Flaship, paste the key, press **Test connection**, then **Reload cities & pickups**.
+3. Choose the default pickup location, courier and service (overnight / overland / detain).
+
+Each Flaship order goes through one courier. The **Type** column (bulk and WhatsApp) or **Courier & service** (single booking) picks it per order, for example `Leopard overnight` or `TCS overland`. Blank means the default from Settings. BookMax checks that the chosen courier serves the city before booking. Pickup locations are managed in the Flaship portal.
+
+---
+
 ## Free plan: how usage is counted
 
 BookMax runs the heavy work (loops, PDF merging) **in your browser**, so each server call stays short and well inside Netlify's free time limit. Roughly:
@@ -114,11 +125,11 @@ For example, 300 orders a day with all slips printed comes to about 300 + 30 (Po
 
 ```
 npm install
-npm run mock     # fake PostEx on :4000 and fake Trax on :4001
+npm run mock     # fake PostEx on :4000, Trax on :4001, Flaship on :4002
 npm run local    # BookMax on http://localhost:8888 (data saved in .local-data/)
 ```
 
-In Settings, set **Custom API URL** to `http://localhost:4000` (PostEx) and `http://localhost:4001` (Trax), and type any key. A customer name containing "fail" makes the fake courier reject that order, so you can see how errors look.
+In Settings, set **Custom API URL** to `http://localhost:4000` (PostEx), `http://localhost:4001` (Trax) and `http://localhost:4002/api/integration` (Flaship), and type any key. A customer name containing "fail" makes the fake courier reject that order, so you can see how errors look.
 
 `npm run dev` (Netlify CLI) also works and uses real Netlify Blobs locally.
 
@@ -129,11 +140,11 @@ In Settings, set **Custom API URL** to `http://localhost:4000` (PostEx) and `htt
 ```
 netlify.toml                 Netlify config (publish /public, function in /netlify/functions)
 netlify/functions/api.mjs    the whole server API (/api/*)
-lib/postex.mjs  lib/trax.mjs courier clients
+lib/postex.mjs  lib/trax.mjs  lib/flaship.mjs   courier clients
 lib/orders.mjs               booking, duplicates, history, city matching
 lib/settings.mjs  lib/auth.mjs  lib/util.mjs  lib/store.mjs
 public/                      the web app (index.html, app.js, whatsapp.js, styles.css, vendor/)
-scripts/mock-couriers.mjs    fake PostEx + Trax for testing
+scripts/mock-couriers.mjs    fake PostEx + Trax + Flaship for testing
 scripts/dev-server.mjs       local server without Netlify
 ```
 
@@ -144,8 +155,8 @@ Data lives in **Netlify Blobs** (Netlify's built-in storage): settings, bookings
 Click **⬇ Template**. Recognised headers:
 `Courier, Order Ref, Customer Name, Phone, Address, City, COD Amount, Items, Description, Weight (kg), Pickup Code, Type, Notes, Email`
 
-- **Courier:** PostEx or Trax. If blank, the default courier is used.
-- **Type:** the PostEx order type (Normal, Reversed…) or the Trax product type (Apparel, Cosmetics, Watches…).
+- **Courier:** PostEx, Trax or Flaship. If blank, the default courier is used.
+- **Type:** the PostEx order type (Normal, Reversed…), the Trax product type (Apparel, Cosmetics, Watches…), or for Flaship the courier and service (`Leopard overnight`, `TCS overland`, or just `TCS`).
 - **Shopify export:** upload it as-is. Multi-item orders become one row, and paid orders get COD 0.
 
 ## Known gaps in the courier APIs (handled)
@@ -158,3 +169,6 @@ Click **⬇ Template**. Recognised headers:
   - The document doesn't say whether requests should be form or JSON, so BookMax uses form by default with a JSON switch in Settings.
   - Trax has no order-list API, so BookMax keeps its own history.
   - The Trax *test* server address uses `http`, not `https`. Use it only for testing.
+- **Flaship:**
+  - Tracking numbers are the courier's own, so they can't be told apart from Trax numbers by shape. BookMax remembers the courier for everything booked here; on Print by Tracking you pick which one plain numbers belong to.
+  - The Flaship guide lists only a live server (bookings there are real), so use the mock (`npm run mock`) to try it without booking real parcels.

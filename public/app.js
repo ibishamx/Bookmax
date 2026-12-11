@@ -1,4 +1,4 @@
-/* BookMax — PostEx + Trax booking portal (browser). No build step. */
+/* BookMax — PostEx + Trax + Flaship booking portal (browser). No build step. */
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -7,14 +7,19 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const norm = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const pkToday = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
 const pkDaysAgo = n => new Date(Date.now() + 5 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
-const NAME = { postex: 'PostEx', trax: 'Trax' };
+const NAME = { postex: 'PostEx', trax: 'Trax', flaship: 'Flaship' };
+const COURIER_KEYS = ['postex', 'trax', 'flaship'];
 const cbadge = c => `<span class="cbadge ${c}">${NAME[c] || c}</span>`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const state = {
   settings: null,
-  meta: { postex: { cities: [], addresses: [], orderTypes: ['Normal', 'Reversed', 'Replacement', 'Overland'] }, trax: { cities: [], addresses: [], productTypes: [], shippingModes: [] } },
-  cityIndex: { postex: new Map(), trax: new Map() },
+  meta: {
+    postex: { cities: [], addresses: [], orderTypes: ['Normal', 'Reversed', 'Replacement', 'Overland'] },
+    trax: { cities: [], addresses: [], productTypes: [], shippingModes: [] },
+    flaship: { cities: [], addresses: [], couriers: [], services: {}, serviceTypes: [], options: [] },
+  },
+  cityIndex: { postex: new Map(), trax: new Map(), flaship: new Map() },
   rows: [], nextId: 1, filter: 'all', cfilter: '', search: '', stop: false, running: false,
   orders: [], ordSel: new Set(), ordSearch: '', ordCourier: 'postex',
   history: [], histSel: new Set(), histSearch: '', histBatch: '',
@@ -54,7 +59,7 @@ async function boot() {
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
   await loadSettings();
   route();
-  await Promise.all(['postex', 'trax'].map(c => loadMeta(c)));
+  await Promise.all(COURIER_KEYS.map(c => loadMeta(c)));
   setSingleCourier(state.settings.general.defaultCourier);
 }
 function showAuth(setup) {
@@ -85,10 +90,11 @@ window.addEventListener('hashchange', route);
 async function loadSettings() {
   state.settings = await api('GET', '/api/settings');
   const s = state.settings;
-  $('#env-badges').innerHTML = ['postex', 'trax'].map(c => `<span>${cbadge(c)} <span class="badge ${s[c].env === 'test' ? 'uat' : 'live'}">${s[c].env === 'test' ? 'TEST' : 'LIVE'}</span></span>`).join('');
-  const missing = ['postex', 'trax'].filter(c => !s[c].keySet).map(c => NAME[c]);
+  const active = COURIER_KEYS.filter(c => s[c].keySet);
+  $('#env-badges').innerHTML = active.map(c => `<span>${cbadge(c)} <span class="badge ${s[c].env === 'test' ? 'uat' : 'live'}">${s[c].env === 'test' ? 'TEST' : 'LIVE'}</span></span>`).join('');
   const ban = $('#banner');
-  if (missing.length) { ban.innerHTML = `⚠️ ${missing.join(' and ')} API key not set yet — <a href="#settings">open Settings</a> to add it. ${missing.length === 1 ? 'You can still use the other courier.' : ''}`; ban.classList.remove('hidden'); }
+  if (!active.length) { ban.innerHTML = '⚠️ No courier connected yet — <a href="#settings">open Settings</a> and add a PostEx, Trax or Flaship API key.'; ban.classList.remove('hidden'); }
+  else if (!s[s.general.defaultCourier]?.keySet) { ban.innerHTML = `⚠️ Your default courier (${NAME[s.general.defaultCourier]}) has no API key — <a href="#settings">open Settings</a>.`; ban.classList.remove('hidden'); }
   else ban.classList.add('hidden');
 }
 
@@ -106,8 +112,8 @@ function addrOptions(c, cur, blank = '(courier default)') {
   return `<option value="">${blank}</option>` + state.meta[c].addresses.map(a => `<option value="${esc(a.id)}" ${String(a.id) === String(cur) ? 'selected' : ''}>${esc(addrLabel(a))}</option>`).join('');
 }
 function fillLookups() {
-  const s = state.settings || { postex: {}, trax: {} };
-  for (const c of ['postex', 'trax']) {
+  const s = state.settings || { postex: {}, trax: {}, flaship: {} };
+  for (const c of COURIER_KEYS) {
     const m = state.meta[c];
     $(`#dl-cities-${c}`).innerHTML = m.cities.map(x => `<option value="${esc(x.name)}">`).join('');
     $(`#dl-pick-${c}`).innerHTML = m.addresses.map(a => `<option value="${esc(a.id)}">${esc(a.city)} — ${esc(a.address)}</option>`).join('');
@@ -115,11 +121,15 @@ function fillLookups() {
   }
   $('#dl-ptype-postex').innerHTML = state.meta.postex.orderTypes.map(t => `<option value="${esc(t)}">`).join('');
   $('#dl-ptype-trax').innerHTML = (state.meta.trax.productTypes || []).map(t => `<option value="${esc(t.name)}">`).join('');
+  $('#dl-ptype-flaship').innerHTML = flOptions().map(o => `<option value="${esc(o.label)}">`).join('');
+  const fm = state.meta.flaship;
+  $$('.sel-fl-couriers').forEach(el => { el.innerHTML = '<option value="">(choose)</option>' + fm.couriers.map(c => `<option value="${esc(c.code)}" ${c.code === s.flaship?.courierCode ? 'selected' : ''}>${esc(c.name)}</option>`).join(''); });
+  $$('.sel-fl-services').forEach(el => { const list = fm.serviceTypes?.length ? fm.serviceTypes : ['overnight', 'overland', 'detain']; el.innerHTML = list.map(v => `<option value="${esc(v)}" ${v === s.flaship?.serviceType ? 'selected' : ''}>${esc(v)}</option>`).join(''); });
   $$('.sel-px-types').forEach(el => { el.innerHTML = state.meta.postex.orderTypes.map(t => `<option ${t === s.postex.orderType ? 'selected' : ''}>${esc(t)}</option>`).join(''); });
   $$('.sel-trax-ptypes').forEach(el => { el.innerHTML = (state.meta.trax.productTypes || []).map(t => `<option value="${t.id}" ${t.id == s.trax.productTypeId ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); });
   $$('.sel-trax-modes').forEach(el => { el.innerHTML = (state.meta.trax.shippingModes || []).map(t => `<option value="${t.id}" ${t.id == s.trax.shippingModeId ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); });
   $('#rate-origin').innerHTML = state.meta.trax.addresses.map(a => `<option value="${a.cityId}" ${String(a.id) === String(s.trax.defaultPickup) ? 'selected' : ''}>${esc(a.city)} — ${esc(a.address).slice(0, 40)}</option>`).join('');
-  for (const c of ['postex', 'trax']) {
+  for (const c of COURIER_KEYS) {
     $(`#addr-${c}`).innerHTML = state.meta[c].addresses.length
       ? state.meta[c].addresses.map(a => `<div class="bk"><span><b>${esc(a.id)}</b> · ${esc(a.city)} — ${esc(a.address)}</span><span class="pill">${esc(a.type)}</span></div>`).join('')
       : '<span class="muted">No addresses loaded.</span>';
@@ -139,25 +149,27 @@ function fillSettings() {
   }
   $('#px-key-state').textContent = s.postex.keySet ? `saved: ${s.postex.keyMasked} (blank = keep)` : 'not set';
   $('#tx-key-state').textContent = s.trax.keySet ? `saved: ${s.trax.keyMasked} (blank = keep)` : 'not set';
+  $('#fl-key-state').textContent = s.flaship.keySet ? `saved: ${s.flaship.keyMasked} (blank = keep)` : 'not set';
   $('#tx-webhook').value = s.trax.webhookUrl || '';
   fillLookups();
   $('#pw-form').username.value = '';
 }
 $('#settings-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const out = { postex: {}, trax: {}, general: {} };
+  const out = { postex: {}, trax: {}, flaship: {}, general: {} };
   for (const el of e.target.elements) {
     if (!el.name || !el.name.includes('.')) continue;
     const [sec, k] = el.name.split('.');
     out[sec][k] = el.type === 'checkbox' ? el.checked : el.value;
   }
   try {
-    const before = JSON.stringify([state.settings.postex.env, state.settings.postex.baseUrl, state.settings.trax.env, state.settings.trax.baseUrl]);
+    const envs = () => JSON.stringify(COURIER_KEYS.map(c => [state.settings[c].env, state.settings[c].baseUrl]));
+    const before = envs();
     await api('PUT', '/api/settings', out);
     await loadSettings(); fillSettings();
     $('#settings-msg').textContent = 'Saved ✓'; toast('Settings saved', 'ok');
-    const after = JSON.stringify([state.settings.postex.env, state.settings.postex.baseUrl, state.settings.trax.env, state.settings.trax.baseUrl]);
-    await Promise.all(['postex', 'trax'].map(c => loadMeta(c, before !== after || !!out[c].token || !!out[c].apiKey)));
+    const after = envs();
+    await Promise.all(COURIER_KEYS.map(c => loadMeta(c, before !== after || !!out[c].token || !!out[c].apiKey)));
   } catch (err) { $('#settings-msg').textContent = err.message; toast(err.message, 'bad'); }
 });
 $('#settings-form').addEventListener('click', async e => {
@@ -194,7 +206,7 @@ const CITY_ALIASES = {
 };
 /** returns the courier's city object or null; courier omitted → any courier */
 function matchCity(c, input) {
-  if (!c) return matchCity(state.settings?.general.defaultCourier || 'postex', input) || matchCity(otherCourier(state.settings?.general.defaultCourier || 'postex'), input);
+  if (!c) { const d = state.settings?.general.defaultCourier || 'postex'; return [d, ...COURIER_KEYS.filter(x => x !== d)].reduce((hit, x) => hit || matchCity(x, input), null); }
   const n = norm(input); if (!n) return null;
   const idx = state.cityIndex[c];
   if (idx.has(n)) return idx.get(n);
@@ -204,7 +216,19 @@ function matchCity(c, input) {
   if (starts.length === 1 && n.length >= 4) return starts[0];
   return null;
 }
-const otherCourier = c => (c === 'postex' ? 'trax' : 'postex');
+/** the other couriers that have an API key and loaded cities */
+const otherCouriers = c => COURIER_KEYS.filter(x => x !== c && state.settings?.[x]?.keySet && state.meta[x].cities.length);
+/** does courier c deliver to the city? (Flaship: does any courier on the account?) */
+const deliversTo = (c, city) => { const m = matchCity(c, city); return !!m && (c !== 'flaship' || !m.couriers?.length || m.couriers.some(x => state.meta.flaship.couriers.some(k => k.code === x))); };
+/** Flaship row whose courier doesn't serve its city: move it to one that does, keeping the service when possible */
+function flFixCourier(r) {
+  const m = matchCity('flaship', r.city), f = flParse(r.ptype);
+  if (!m || !f || flCityOk(m, f.courierCode)) return false;
+  const ok = flOptions().filter(o => flCityOk(m, o.code));
+  const o = ok.find(x => x.service === f.serviceType) || ok[0];
+  if (!o) return false;
+  r.ptype = o.label; r._switched = true; return true;
+}
 function normalizePhone(p) {
   let d = String(p || '').replace(/\D/g, '');
   if (d.startsWith('0092')) d = d.slice(4);
@@ -212,7 +236,25 @@ function normalizePhone(p) {
   if (d.length === 10 && d.startsWith('3')) d = '0' + d;
   return d;
 }
-const courierFromTn = tn => (/^cx-/i.test(tn) ? 'postex' : /^\d{8,16}$/.test(tn) ? 'trax' : null);
+/** CX-… is always PostEx. Other numbers are Trax, or — when the Print page says so — Flaship (whose numbers are the courier's own CNs). */
+const digitsCourier = () => $('#print-digits')?.value || (state.settings?.trax.keySet || !state.settings?.flaship.keySet ? 'trax' : 'flaship');
+const courierFromTn = tn => (/^cx-/i.test(tn) ? 'postex'
+  : digitsCourier() === 'flaship' ? (/^[a-z0-9][a-z0-9-]{5,29}$/i.test(tn) ? 'flaship' : null)
+  : /^\d{8,16}$/.test(tn) ? 'trax' : null);
+/* Flaship: the Type column holds "<courier> <service>", e.g. "Leopard overland" */
+const flOptions = () => state.meta.flaship.options || [];
+const flCourierName = code => state.meta.flaship.couriers.find(c => c.code === code)?.name || String(code || '').toUpperCase();
+function flParse(v) {
+  const s = state.settings?.flaship || {}, m = state.meta.flaship, n = norm(v);
+  if (!n) return { courierCode: s.courierCode || '', serviceType: s.serviceType || 'overnight' };
+  const o = flOptions().find(x => norm(x.label) === n || norm(x.code + x.service) === n);
+  if (o) return { courierCode: o.code, serviceType: o.service };
+  const c = m.couriers.find(x => norm(x.name) === n || norm(x.code) === n);
+  if (c) { const sv = m.services[c.code] || []; return { courierCode: c.code, serviceType: sv.includes(s.serviceType) ? s.serviceType : (sv[0] || s.serviceType || 'overnight') }; }
+  return null;
+}
+const flLabel = (code, service) => flOptions().find(o => o.code === code && o.service === service)?.label || (code ? `${flCourierName(code)} ${service || ''}`.trim() : '');
+const flCityOk = (city, code) => !code || !city?.couriers?.length || city.couriers.includes(code);
 const traxTypeId = name => {
   const n = String(name || '').trim(); if (!n) return undefined;
   if (/^\d+$/.test(n)) return +n;
@@ -226,7 +268,7 @@ const FIELDS = ['courier', 'orderRef', 'customerName', 'customerPhone', 'custome
 
 function validate(o) {
   const e = {}, c = o.courier, s = state.settings;
-  if (!NAME[c]) e.courier = 'PostEx or Trax';
+  if (!NAME[c]) e.courier = 'PostEx, Trax or Flaship';
   if (!String(o.orderRef || '').trim()) e.orderRef = 'Order ref missing';
   if (!String(o.customerName || '').trim()) e.customerName = 'Name missing';
   if (!/^03\d{9}$/.test(normalizePhone(o.customerPhone))) e.customerPhone = 'Phone must be 03xxxxxxxxx';
@@ -234,7 +276,8 @@ function validate(o) {
   if (!String(o.city || '').trim()) e.city = 'City missing';
   else if (NAME[c] && state.meta[c].cities.length) {
     const city = matchCity(c, o.city);
-    if (!city) e.city = `Not a ${NAME[c]} city${matchCity(otherCourier(c), o.city) ? ` (${NAME[otherCourier(c)]} delivers here)` : ''}`;
+    const alt = !city && otherCouriers(c).find(x => matchCity(x, o.city));
+    if (!city) e.city = `Not a ${NAME[c]} city${alt ? ` (${NAME[alt]} delivers here)` : ''}`;
     else if (c === 'trax' && city.modes) {
       const mode = traxModeName(s?.trax.shippingModeId);
       if (!city.modes.some(m => norm(m) === norm(mode))) e.city = `Trax ${mode} not available here (${city.modes.join(', ') || 'no service'})`;
@@ -245,6 +288,13 @@ function validate(o) {
   if (o.items !== '' && o.items != null && !(parseInt(o.items, 10) >= 1)) e.items = 'Items must be 1 or more';
   if (o.weightKg !== '' && o.weightKg != null && !(Number(o.weightKg) > 0)) e.weightKg = 'Weight must be > 0';
   if (c === 'postex' && o.ptype && !state.meta.postex.orderTypes.includes(o.ptype)) e.ptype = 'Use: ' + state.meta.postex.orderTypes.join(', ');
+  if (c === 'flaship') {
+    const f = flParse(o.ptype), city = matchCity('flaship', o.city);
+    if (!f) e.ptype = 'Pick a courier + service from the list (e.g. ' + (flOptions()[0]?.label || 'Leopard overnight') + ')';
+    else if (!f.courierCode) e.ptype = 'Choose a courier — Type column or Settings → Flaship';
+    else if (city && !flCityOk(city, f.courierCode)) e.city = `${flCourierName(f.courierCode)} doesn't deliver here via Flaship`;
+    if (!o.pickupId && !s?.flaship.defaultPickup && state.settings?.flaship.keySet && !state.meta.flaship.addresses.length) e.pickupId = 'Add a pickup location on Flaship';
+  }
   if (c === 'trax') {
     if (o.ptype && traxTypeId(o.ptype) === null) e.ptype = 'Pick a Trax product type';
     if (!String(o.customerEmail || '').trim() && !s?.trax.defaultEmail) e.customerEmail = 'Trax needs an email — set a default in Settings';
@@ -260,6 +310,7 @@ function toPayload(o) {
   p.cod = String(p.cod).replace(/,/g, '');
   const m = matchCity(p.courier, p.city); if (m) p.city = m.name;
   if (p.courier === 'postex') { p.orderType = p.ptype || undefined; if (o.invoiceDivision) p.invoiceDivision = o.invoiceDivision; }
+  else if (p.courier === 'flaship') { const f = flParse(p.ptype) || {}; p.courierCode = f.courierCode; p.serviceType = f.serviceType; }
   else { p.productTypeId = traxTypeId(p.ptype) || undefined; if (o.shippingModeId) p.shippingModeId = o.shippingModeId; if (o.openShipment !== undefined) p.openShipment = o.openShipment; }
   delete p.ptype;
   return p;
@@ -267,13 +318,18 @@ function toPayload(o) {
 /** move an order to the other courier when the auto-switch setting is on and only the other one delivers there */
 function autoSwitch(r) {
   if (!state.settings?.general.autoSwitch || !r.city) return false;
-  const c = r.courier, o = otherCourier(c);
-  if (state.meta[c].cities.length && state.meta[o].cities.length && !matchCity(c, r.city) && matchCity(o, r.city)) {
-    r.courier = o; r.pickupId = ''; r.ptype = defaultPtype(o); r._switched = true; return true;
-  }
-  return false;
+  const c = r.courier;
+  if (!state.meta[c].cities.length || deliversTo(c, r.city)) return c === 'flaship' && flFixCourier(r);
+  const o = otherCouriers(c).find(x => deliversTo(x, r.city));
+  if (!o) return false;
+  r.courier = o; r.pickupId = ''; r.ptype = defaultPtype(o); r._switched = true;
+  if (o === 'flaship') flFixCourier(r);
+  return true;
 }
-const defaultPtype = c => (c === 'postex' ? (state.settings?.postex.orderType || 'Normal') : ((state.meta.trax.productTypes || []).find(t => t.id == state.settings?.trax.productTypeId)?.name || 'Other'));
+const defaultPtype = c => (c === 'postex' ? (state.settings?.postex.orderType || 'Normal')
+  : c === 'flaship' ? flLabel(state.settings?.flaship.courierCode, state.settings?.flaship.serviceType)
+  : ((state.meta.trax.productTypes || []).find(t => t.id == state.settings?.trax.productTypeId)?.name || 'Other'));
+const ptypeOk = (c, v) => (c === 'postex' ? state.meta.postex.orderTypes.includes(v) : c === 'trax' ? traxTypeId(v) !== null : flParse(v) !== null);
 
 /* ---------------- printing (all in the browser) ---------------- */
 function itemsFrom(list) {
@@ -283,7 +339,7 @@ function itemsFrom(list) {
     const tn = String(typeof x === 'string' ? x : x.trackingNumber).trim();
     const c = typeof x === 'string' ? courierFromTn(tn) : x.courier;
     if (!tn || !c || seen.has(c + tn)) continue;
-    seen.add(c + tn); out.push({ courier: c, tn, date: x.date });
+    seen.add(c + tn); out.push({ courier: c, tn, date: x.date, via: x.via || '' });
   }
   return out;
 }
@@ -323,28 +379,33 @@ const stamp = () => { const d = new Date(Date.now() + 5 * 3600e3).toISOString();
 async function printSlips(list) {
   const items = itemsFrom(list);
   if (!items.length) return toast('Nothing to print — select booked orders first', 'bad');
-  const px = items.filter(x => x.courier === 'postex'), tx = items.filter(x => x.courier === 'trax');
+  const px = items.filter(x => x.courier === 'postex'), tx = items.filter(x => x.courier === 'trax'), fl = items.filter(x => x.courier === 'flaship');
   const conc = state.settings?.general.printConcurrency || 4;
-  const pxGroups = []; for (let i = 0; i < px.length; i += 10) pxGroups.push(px.slice(i, i + 10));
-  const pxParts = new Array(pxGroups.length), txParts = new Array(tx.length), errors = [];
+  const chunk = (l, n) => { const g = []; for (let i = 0; i < l.length; i += n) g.push(l.slice(i, i + n)); return g; };
+  const pxGroups = chunk(px, 10), flGroups = chunk(fl, 20);
+  const pxParts = new Array(pxGroups.length), txParts = new Array(tx.length), flParts = new Array(flGroups.length), errors = [];
   let done = 0; const total = items.length;
   $('#modal').dataset.lock = '1';
-  modal(`<h2>Printing ${total} slips</h2><p class="muted">${px.length ? `${px.length} PostEx (10 per request)` : ''}${px.length && tx.length ? ' · ' : ''}${tx.length ? `${tx.length} Trax (1 per request)` : ''}. Keep this tab open.</p>
+  const what = [px.length && `${px.length} PostEx (10 per request)`, tx.length && `${tx.length} Trax (1 per request)`, fl.length && `${fl.length} Flaship (20 per request)`].filter(Boolean).join(' · ');
+  /** one request per group; if a group fails, retry its numbers one by one so a bad number doesn't block the rest */
+  const groupTask = (groups, parts, url, label) => groups.map((g, i) => async () => {
+    try { parts[i] = [await withRetry(() => fetchPdf(url + encodeURIComponent(g.map(x => x.tn).join(','))))]; }
+    catch (e) {
+      if (e.status === 401) throw e;
+      parts[i] = [];
+      for (const x of g) {
+        try { parts[i].push(await withRetry(() => fetchPdf(url + encodeURIComponent(x.tn)), 2)); }
+        catch (e2) { errors.push([x.tn, label, e2.message]); }
+      }
+    }
+    tick(g.length);
+  });
+  modal(`<h2>Printing ${total} slips</h2><p class="muted">${what}. Keep this tab open.</p>
     <div class="progress" id="pj-bar"><div></div><span>0 / ${total}</span></div><div id="pj-out" style="margin-top:14px"></div>`);
   const tick = n => { done += n; $('#pj-bar > div').style.width = (done / total * 100) + '%'; $('#pj-bar > span').textContent = `${done} / ${total}`; };
   const tasks = [
-    ...pxGroups.map((g, i) => async () => {
-      try { pxParts[i] = [await withRetry(() => fetchPdf('/api/labels/postex?tns=' + encodeURIComponent(g.map(x => x.tn).join(','))))]; }
-      catch (e) {
-        if (e.status === 401) throw e;
-        pxParts[i] = []; // one bad number fails the group: retry each alone
-        for (const x of g) {
-          try { pxParts[i].push(await withRetry(() => fetchPdf('/api/labels/postex?tns=' + encodeURIComponent(x.tn)), 2)); }
-          catch (e2) { errors.push([x.tn, 'PostEx', e2.message]); }
-        }
-      }
-      tick(g.length);
-    }),
+    ...groupTask(pxGroups, pxParts, '/api/labels/postex?tns=', 'PostEx'),
+    ...groupTask(flGroups, flParts, '/api/labels/flaship?tns=', 'Flaship'),
     ...tx.map((x, i) => async () => {
       try { txParts[i] = await withRetry(() => fetchPdf('/api/labels/trax?tn=' + encodeURIComponent(x.tn))); }
       catch (e) { errors.push([x.tn, 'Trax', e.message]); }
@@ -355,14 +416,15 @@ async function printSlips(list) {
     await runPool(tasks, conc);
     $('#pj-bar > span').textContent = 'Merging PDF…';
     const files = [];
-    const pxFlat = pxParts.flat().filter(Boolean), txFlat = txParts.filter(Boolean);
+    const pxFlat = pxParts.flat().filter(Boolean), txFlat = txParts.filter(Boolean), flFlat = flParts.flat().filter(Boolean);
     if (state.settings?.general.mergeCouriers !== false) {
-      const all = await mergePdfs([...pxFlat, ...txFlat]);
+      const all = await mergePdfs([...pxFlat, ...txFlat, ...flFlat]);
       if (all) files.push({ label: 'All slips', bytes: all, name: `bookmax-slips-${stamp()}.pdf` });
     } else {
-      const a = await mergePdfs(pxFlat), b = await mergePdfs(txFlat);
-      if (a) files.push({ label: 'PostEx slips', bytes: a, name: `postex-slips-${stamp()}.pdf` });
-      if (b) files.push({ label: 'Trax slips', bytes: b, name: `trax-slips-${stamp()}.pdf` });
+      for (const [c, flat] of [['postex', pxFlat], ['trax', txFlat], ['flaship', flFlat]]) {
+        const m = await mergePdfs(flat);
+        if (m) files.push({ label: `${NAME[c]} slips`, bytes: m, name: `${c}-slips-${stamp()}.pdf` });
+      }
     }
     const errHtml = errors.length ? `<div class="errlist"><b>${errors.length} could not be printed:</b><br>${errors.map(x => `${esc(x[0])} (${x[1]}) — ${esc(x[2])}`).join('<br>')}</div>` : '';
     $('#pj-bar > span').textContent = `${total - errors.length} / ${total} ready`;
@@ -374,11 +436,12 @@ async function printSlips(list) {
 async function sheets(list) {
   const items = itemsFrom(list);
   if (!items.length) return toast('Select booked orders first', 'bad');
-  const px = items.filter(x => x.courier === 'postex'), tx = items.filter(x => x.courier === 'trax');
+  const px = items.filter(x => x.courier === 'postex'), tx = items.filter(x => x.courier === 'trax'), fl = items.filter(x => x.courier === 'flaship');
   modal(`<h2>Pickup sheets</h2>
     ${px.length ? `<p>${cbadge('postex')} Load sheet for <b>${px.length}</b> orders</p>
       <label>Pickup address (optional)<select id="ls-addr"><option value="">(default)</option>${state.meta.postex.addresses.map(a => `<option value="${esc(a.address)}">${esc(addrLabel(a))}</option>`).join('')}</select></label>` : ''}
     ${tx.length ? `<p style="margin-top:12px">${cbadge('trax')} Receiving sheet for <b>${tx.length}</b> orders</p>` : ''}
+    ${fl.length ? `<p style="margin-top:12px">${cbadge('flaship')} Loadsheet for <b>${fl.length}</b> orders <span class="muted sm">(one per courier)</span></p>` : ''}
     <div class="actions" style="margin-top:14px"><button class="btn primary" id="ls-go">Generate</button></div><div id="ls-out"></div>`);
   $('#ls-go').onclick = async () => {
     $('#ls-go').disabled = true; $('#ls-out').innerHTML = '<p class="muted">Generating…</p>';
@@ -402,6 +465,16 @@ async function sheets(list) {
         }
         const m = await mergePdfs(parts); if (m) files.push({ label: 'Trax receiving sheet', bytes: m, name: `trax-receiving-sheet-${stamp()}.pdf` });
       }
+      if (fl.length) {
+        const parts = [], groups = new Map();
+        for (const x of fl) { if (!groups.has(x.via)) groups.set(x.via, []); groups.get(x.via).push(x); }
+        for (const [via, list] of groups) for (let i = 0; i < list.length; i += 200) {
+          const name = via ? flCourierName(via) : 'orders';
+          try { parts.push(await withRetry(() => fetchPdf('/api/flaship/load-sheet', { trackingNumbers: list.slice(i, i + 200).map(x => x.tn) }))); }
+          catch (e) { errs.push(`Flaship ${name} ${i + 1}–${Math.min(i + 200, list.length)}: ${e.message}`); }
+        }
+        const m = await mergePdfs(parts); if (m) files.push({ label: 'Flaship loadsheet', bytes: m, name: `flaship-loadsheet-${stamp()}.pdf` });
+      }
       $('#ls-out').innerHTML = pdfLinks(files) + (errs.length ? `<div class="errlist">${errs.map(esc).join('<br>')}</div>` : '');
     } catch (e) { $('#ls-out').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     $('#ls-go').disabled = false;
@@ -418,14 +491,33 @@ async function trackModal(courier, tn) {
         <b>Status</b><span>${statusPill(d.status)}</span><b>Order ref</b><span>${esc(d.orderRef)}</span>
         <b>Customer</b><span>${esc(d.customerName)} · ${esc(d.customerPhone)}</span><b>Address</b><span>${esc(d.address)}, ${esc(d.city)}</span>
         <b>COD</b><span>Rs ${esc(d.cod)}</span><b>Items</b><span>${esc(d.description || '')} ${d.items ? `(${esc(d.items)})` : ''}</span><b>Booked</b><span>${esc(d.booked)}</span>
+        ${d.via ? `<b>Courier</b><span>${esc(flCourierName(d.via))} (via Flaship)</span>` : ''}${d.weight ? `<b>Weight</b><span>${esc(d.weight)}</span>` : ''}
       </div>
       <h3>Journey</h3><ul class="timeline">${hist || '<li class="muted">No updates yet</li>'}</ul>
       <div class="actions"><button class="btn primary" id="tm-print">🖨 Print slip</button><button class="btn" id="tm-pay">Payment</button>
-        ${courier === 'trax' ? '<button class="btn" id="tm-charges">Charges</button><button class="btn" id="tm-req">Request…</button>' : ''}</div>
+        ${courier === 'trax' ? '<button class="btn" id="tm-charges">Charges</button><button class="btn" id="tm-req">Request…</button>' : ''}
+        ${courier === 'flaship' ? '<button class="btn" id="tm-advice">Shipper advice…</button>' : ''}</div>
       <div id="tm-out"></div>`);
     $('#tm-print').onclick = () => { delete $('#modal').dataset.lock; printSlips([{ courier, trackingNumber: tn }]); };
     const kvt = rows => `<table class="kvt">${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>`;
     $('#tm-pay').onclick = async () => { try { $('#tm-out').innerHTML = kvt(await api('GET', `/api/payment/${courier}/${encodeURIComponent(tn)}`)); } catch (e) { $('#tm-out').innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
+    if (courier === 'flaship') {
+      $('#tm-advice').onclick = () => {
+        $('#tm-out').innerHTML = `<form id="adv" class="form" style="margin-top:12px">
+          <p class="muted sm">For a shipment the courier is holding for your instructions.</p>
+          <label>Instruction<select name="status"><option value="REATTEMPT">Re-attempt delivery</option><option value="RETURN">Return to me</option><option value="HOLD">Hold (not all couriers)</option></select></label>
+          <label>Reason<select name="reason"><option value="1">Same address</option><option value="0">New address (enter below)</option><option value="2">Fake attempt</option><option value="3">Hold</option><option value="5">Return</option></select></label>
+          <label>Remarks<input name="remarks"></label>
+          <div class="row2"><label>New address<input name="address"></label><label>New phone<input name="phone"></label></div>
+          <button class="btn primary sm">Send to courier</button><span class="muted sm" id="adv-msg"></span></form>`;
+        const f = $('#adv');
+        f.onsubmit = async ev => {
+          ev.preventDefault();
+          try { const r = await api('POST', '/api/flaship/advice', { trackingNumber: tn, ...Object.fromEntries(new FormData(f)), phone: normalizePhone(f.phone.value) }); $('#adv-msg').textContent = '✓ ' + r.message; }
+          catch (e) { $('#adv-msg').textContent = e.message; }
+        };
+      };
+    }
     if (courier === 'trax') {
       $('#tm-charges').onclick = async () => { try { $('#tm-out').innerHTML = kvt(await api('GET', `/api/trax/charges/${encodeURIComponent(tn)}`)); } catch (e) { $('#tm-out').innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
       $('#tm-req').onclick = () => {
@@ -482,9 +574,12 @@ function refreshSingleLookups() {
   const s = state.settings; if (!s) return;
   sf.city.setAttribute('list', `dl-cities-${c}`);
   sf.pickupId.innerHTML = addrOptions(c, s[c].defaultPickup);
+  const flDef = defaultPtype('flaship');
   sf.ptype.innerHTML = c === 'postex'
     ? state.meta.postex.orderTypes.map(t => `<option ${t === s.postex.orderType ? 'selected' : ''}>${esc(t)}</option>`).join('')
-    : (state.meta.trax.productTypes || []).map(t => `<option value="${esc(t.name)}" ${t.id == s.trax.productTypeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+    : c === 'flaship'
+      ? (flOptions().length ? flOptions().map(o => `<option value="${esc(o.label)}" ${o.label === flDef ? 'selected' : ''}>${esc(o.label)}</option>`).join('') : '<option value="">(add the Flaship key in Settings)</option>')
+      : (state.meta.trax.productTypes || []).map(t => `<option value="${esc(t.name)}" ${t.id == s.trax.productTypeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
   sf.shippingModeId.innerHTML = (state.meta.trax.shippingModes || []).map(t => `<option value="${t.id}" ${t.id == s.trax.shippingModeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
   sf.openShipment.checked = !!s.trax.openShipment;
   if (!sf.weightKg.value) sf.weightKg.value = s.general.defaultWeight;
@@ -576,7 +671,7 @@ $('#bulk-field').onchange = syncBulkList;
 function newRow(data = {}) {
   const s = state.settings || { general: {}, postex: {}, trax: {} };
   const courier = (data.courier && NAME[String(data.courier).toLowerCase()] ? String(data.courier).toLowerCase() : null)
-    || (/^trax|sonic/i.test(data.courier || '') ? 'trax' : /^post/i.test(data.courier || '') ? 'postex' : null)
+    || (/^trax|sonic/i.test(data.courier || '') ? 'trax' : /^post/i.test(data.courier || '') ? 'postex' : /^flash/i.test(data.courier || '') ? 'flaship' : null)
     || s.general.defaultCourier || 'postex';
   const r = {
     id: state.nextId++, _sel: true, _status: 'draft', _tracking: '', _error: '', _note: '',
@@ -610,13 +705,13 @@ function statusHtml(r) {
   if (r._status === 'failed') return `<span class="st bad" title="${esc(r._error)}">✗ <span class="why">${esc(r._error)}</span></span>`;
   const n = Object.keys(r._errs).length;
   return (n ? `<span class="st bad" title="${esc(Object.values(r._errs).join('\n'))}">✗ ${n} issue${n > 1 ? 's' : ''}</span>` : '<span class="st ready">● Ready</span>')
-    + (r._switched ? ` <span class="switched" title="Moved to ${NAME[r.courier]} because the default courier doesn't deliver to ${esc(r.city)}">auto-switched</span>` : '');
+    + (r._switched ? ` <span class="switched" title="Moved to ${r.courier === 'flaship' ? esc(r.ptype) + ' via Flaship' : NAME[r.courier]} because the default courier doesn't deliver to ${esc(r.city)}">auto-switched</span>` : '');
 }
 function rowHtml(r, i) {
   const locked = r._status === 'booked' || r._status === 'booking';
   return `<tr data-id="${r.id}" class="${r._status}">
     <td class="c-sel"><input type="checkbox" class="rsel" ${r._sel ? 'checked' : ''}></td><td class="c-n">${i + 1}</td>
-    <td class="c-cour ${r.courier}"><select data-k="courier" ${locked ? 'disabled' : ''}><option value="postex" ${r.courier === 'postex' ? 'selected' : ''}>PostEx</option><option value="trax" ${r.courier === 'trax' ? 'selected' : ''}>Trax</option></select></td>
+    <td class="c-cour ${r.courier}"><select data-k="courier" ${locked ? 'disabled' : ''}>${COURIER_KEYS.map(c => `<option value="${c}" ${r.courier === c ? 'selected' : ''}>${NAME[c]}</option>`).join('')}</select></td>
     ${COLS.map(c => `<td class="${r._errs[c.key] && !locked ? 'bad' : ''}" ${r._errs[c.key] ? `title="${esc(r._errs[c.key])}"` : ''}><input data-k="${c.key}" value="${esc(r[c.key])}" ${c.list ? `list="${c.list(r)}"` : ''} ${locked ? 'readonly' : ''} style="width:${c.w}px"></td>`).join('')}
     <td class="c-st">${statusHtml(r)}</td></tr>`;
 }
@@ -645,7 +740,7 @@ function updateRowDom(r) {
   $('.c-st', tr).innerHTML = statusHtml(r);
 }
 function counts() {
-  const c = { all: state.rows.length, ready: 0, errors: 0, booked: 0, failed: 0, postex: 0, trax: 0 };
+  const c = { all: state.rows.length, ready: 0, errors: 0, booked: 0, failed: 0, postex: 0, trax: 0, flaship: 0 };
   for (const r of state.rows) {
     c[r.courier]++;
     if (r._status === 'booked') c.booked++; else if (r._status === 'failed') c.failed++;
@@ -657,12 +752,12 @@ function updateSummary() {
   const c = counts(), sel = state.rows.filter(r => r._sel);
   $('#bulk-chips').innerHTML = [['all', 'All'], ['ready', 'Ready'], ['errors', 'Needs fixing'], ['booked', 'Booked'], ['failed', 'Failed']]
     .map(([k, l]) => `<span class="chip ${state.filter === k ? 'active' : ''}" data-f="${k}">${l}<span class="n">${c[k]}</span></span>`).join('');
-  $('#bulk-cchips').innerHTML = [['', 'Both'], ['postex', 'PostEx'], ['trax', 'Trax']]
+  $('#bulk-cchips').innerHTML = [['', 'All couriers'], ...COURIER_KEYS.filter(k => c[k] || state.settings?.[k]?.keySet).map(k => [k, NAME[k]])]
     .map(([k, l]) => `<span class="chip ${state.cfilter === k ? 'active' : ''}" data-cf="${k}">${l}${k ? `<span class="n">${c[k]}</span>` : ''}</span>`).join('');
   const bookable = sel.filter(r => r._status !== 'booked' && !Object.keys(r._errs).length);
   const bookedSel = sel.filter(r => r._status === 'booked').length;
   const by = cc => bookable.filter(r => r.courier === cc).length;
-  $('#bulk-summary').textContent = `${sel.length} selected · ready: ${by('postex')} PostEx, ${by('trax')} Trax · ${c.booked} booked`;
+  $('#bulk-summary').textContent = `${sel.length} selected · ready: ${COURIER_KEYS.filter(k => by(k) || state.settings?.[k]?.keySet).map(k => `${by(k)} ${NAME[k]}`).join(', ') || '0'} · ${c.booked} booked`;
   $('#bulk-book').textContent = `Book selected (${bookable.length})`;
   $('#bulk-print').textContent = `🖨 Print slips (${bookedSel || c.booked})`;
   saveDraft();
@@ -678,7 +773,7 @@ const rowById = id => state.rows.find(r => r.id === Number(id));
 function changeCourier(r, c) {
   if (r.courier === c) return;
   r.courier = c; r._switched = false; r.pickupId = '';
-  if (!r.ptype || (c === 'trax' ? traxTypeId(r.ptype) === null : !state.meta.postex.orderTypes.includes(r.ptype))) r.ptype = defaultPtype(c);
+  if (!r.ptype || !ptypeOk(c, r.ptype)) r.ptype = defaultPtype(c);
   const m = matchCity(c, r.city); if (m) r.city = m.name;
 }
 $('#bulk-grid').addEventListener('change', e => {
@@ -724,8 +819,8 @@ $('#bulk-apply').onclick = () => {
   const sel = state.rows.filter(r => r._sel && r._status !== 'booked' && rowVisible(r));
   if (!sel.length) return toast('Select rows first', 'bad');
   if (k === 'courier') {
-    const c = /trax|sonic/i.test(v) ? 'trax' : /post/i.test(v) ? 'postex' : null;
-    if (!c) return toast('Type PostEx or Trax', 'bad');
+    const c = /trax|sonic/i.test(v) ? 'trax' : /post/i.test(v) ? 'postex' : /flash/i.test(v) ? 'flaship' : null;
+    if (!c) return toast('Type PostEx, Trax or Flaship', 'bad');
     sel.forEach(r => changeCourier(r, c));
   } else {
     sel.forEach(r => { r[k] = v; if (k === 'city') { r._switched = false; autoSwitch(r); const m = matchCity(r.courier, v); if (m) r.city = m.name; } });
@@ -821,7 +916,8 @@ $('#bulk-template').onclick = () => {
   const head = ['Courier', 'Order Ref', 'Customer Name', 'Phone', 'Address', 'City', 'COD Amount', 'Items', 'Description', 'Weight (kg)', 'Pickup Code', 'Type', 'Notes', 'Email'];
   const ws = XLSX.utils.aoa_to_sheet([head,
     ['PostEx', '1001', 'Ayesha Khan', '03001234567', 'House 12, Street 4, Gulberg III', 'Lahore', 3500, 2, '2x Lawn Suit (M)', 0.5, '', 'Normal', 'Call before delivery', ''],
-    ['Trax', '1002', 'Bilal Ahmed', '03211234567', 'Flat 5, Block 7, Clifton', 'Karachi', 0, 1, '1x Watch (prepaid)', 0.5, '', 'Watches', '', 'bilal@example.com']]);
+    ['Trax', '1002', 'Bilal Ahmed', '03211234567', 'Flat 5, Block 7, Clifton', 'Karachi', 0, 1, '1x Watch (prepaid)', 0.5, '', 'Watches', '', 'bilal@example.com'],
+    ['Flaship', '1003', 'Sana Malik', '03331234567', 'House 9, F-7/2', 'Islamabad', 2200, 1, '1x Handbag', 0.8, '', flOptions()[0]?.label || 'Leopard overnight', '', '']]);
   ws['!cols'] = [8, 10, 18, 14, 40, 14, 12, 7, 30, 11, 11, 12, 24, 20].map(wch => ({ wch }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Orders'); XLSX.writeFile(wb, 'bookmax-template.xlsx');
 };
@@ -832,7 +928,7 @@ $('#bulk-book').onclick = async () => {
   const queue = state.rows.filter(r => r._sel && r._status !== 'booked' && !Object.keys(r._errs).length);
   if (!queue.length) return toast('Nothing ready to book. Select rows and fix the red cells.', 'bad');
   const s = state.settings, n = c => queue.filter(r => r.courier === c).length;
-  const parts = ['postex', 'trax'].filter(n).map(c => `${n(c)} on ${NAME[c]} ${s[c].env === 'test' ? 'TEST' : 'LIVE'}`);
+  const parts = COURIER_KEYS.filter(n).map(c => `${n(c)} on ${NAME[c]} ${s[c].env === 'test' ? 'TEST' : 'LIVE'}`);
   if (!confirm(`Book ${parts.join(' and ')}?`)) return;
   state.running = true; state.stop = false;
   const batch = 'B' + new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 19).replace(/\D/g, '');
@@ -852,7 +948,7 @@ $('#bulk-book').onclick = async () => {
           try { res = await api('POST', '/api/orders', { ...toPayload(r), batch }); break; }
           catch (e) { if (attempt < 1 && (e.status === 0 || e.status === 504 || e.status === 502 && /reach|answer/i.test(e.message))) { await sleep(1200); continue; } throw e; }
         }
-        r._status = 'booked'; r._tracking = res.record.trackingNumber; r._note = ''; r._date = res.record.date; ok++;
+        r._status = 'booked'; r._tracking = res.record.trackingNumber; r._note = res.record.via ? flCourierName(res.record.via) : ''; r._date = res.record.date; r._via = res.record.via || ''; ok++;
       } catch (e) {
         if (e.status === 409 && e.data?.details?.trackingNumber) { r._status = 'booked'; r._tracking = e.data.details.trackingNumber; r._note = 'booked earlier'; ok++; }
         else { r._status = 'failed'; r._error = e.message; fail++; if (e.status === 401) state.stop = true; }
@@ -868,7 +964,7 @@ $('#bulk-book').onclick = async () => {
   setTimeout(() => bar.classList.add('hidden'), 4000);
 };
 $('#bulk-stop').onclick = () => { state.stop = true; toast('Stopping after current orders…'); };
-const bookedRows = () => { const b = state.rows.filter(r => r._status === 'booked'), sel = b.filter(r => r._sel); return (sel.length ? sel : b).map(r => ({ courier: r.courier, trackingNumber: r._tracking, date: r._date })); };
+const bookedRows = () => { const b = state.rows.filter(r => r._status === 'booked'), sel = b.filter(r => r._sel); return (sel.length ? sel : b).map(r => ({ courier: r.courier, trackingNumber: r._tracking, date: r._date, via: r._via })); };
 $('#bulk-print').onclick = () => printSlips(bookedRows());
 $('#bulk-sheet').onclick = () => sheets(bookedRows());
 $('#bulk-export').onclick = () => {
@@ -895,7 +991,8 @@ function revalidateAll() { state.rows.forEach(r => { r._errs = validate(r); }); 
 $('#ord-from').value = pkDaysAgo(7); $('#ord-to').value = pkToday();
 $('#ord-tabs').addEventListener('change', e => {
   state.ordCourier = e.target.value; state.orders = []; state.ordSel.clear();
-  $('#ord-status').classList.toggle('hidden', state.ordCourier === 'trax');
+  $('#ord-status').classList.toggle('hidden', state.ordCourier !== 'postex');
+  $('#ord-fstatus').classList.toggle('hidden', state.ordCourier !== 'flaship');
   $('#ord-refresh').classList.toggle('hidden', state.ordCourier !== 'trax');
   $('#ord-empty').textContent = 'Pick a date range and press Load.'; renderOrders();
 });
@@ -905,7 +1002,7 @@ function renderOrders() {
   const vis = ordVisible();
   $('#ord-table thead').innerHTML = `<tr><th class="c-sel"><input type="checkbox" id="ord-all"></th>${ORD_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr>`;
   $('#ord-table tbody').innerHTML = vis.map(o => `<tr><td class="c-sel"><input type="checkbox" data-tn="${esc(o.trackingNumber)}" ${state.ordSel.has(o.trackingNumber) ? 'checked' : ''}></td>
-    <td><span class="tn" data-track="${esc(o.trackingNumber)}" data-courier="${o.courier}">${esc(o.trackingNumber)}</span>${o.cancelled ? ' <span class="pill red">cancelled</span>' : ''}</td><td>${esc(o.orderRef)}</td><td>${esc(o.customerName)}</td>
+    <td><span class="tn" data-track="${esc(o.trackingNumber)}" data-courier="${o.courier}">${esc(o.trackingNumber)}</span>${o.viaName ? ` <span class="muted sm">${esc(o.viaName)}</span>` : ''}${o.cancelled ? ' <span class="pill red">cancelled</span>' : ''}</td><td>${esc(o.orderRef)}</td><td>${esc(o.customerName)}</td>
     <td>${esc(o.customerPhone)}</td><td>${esc(o.city)}</td><td>${esc(o.cod)}</td><td>${statusPill(o.status)}</td><td>${esc(String(o.date || '').slice(0, 16))}</td></tr>`).join('');
   $('#ord-empty').classList.toggle('hidden', state.orders.length > 0);
   $('#ord-all').checked = vis.length > 0 && vis.every(o => state.ordSel.has(o.trackingNumber));
@@ -928,6 +1025,16 @@ $('#ord-load').onclick = async () => {
   const btn = $('#ord-load'); btn.disabled = true; btn.textContent = 'Loading…';
   try {
     if (state.ordCourier === 'postex') state.orders = await api('GET', `/api/postex/orders?from=${$('#ord-from').value}&to=${$('#ord-to').value}&status=${$('#ord-status').value}`);
+    else if (state.ordCourier === 'flaship') {
+      const all = [];
+      for (let page = 1; page <= 50; page++) {
+        const r = await api('GET', `/api/flaship/orders?from=${$('#ord-from').value}&to=${$('#ord-to').value}&status=${$('#ord-fstatus').value}&page=${page}`);
+        all.push(...r.results);
+        btn.textContent = `Loading… ${all.length}${r.count ? ' / ' + r.count : ''}`;
+        if (!r.results.length || all.length >= r.count) break;
+      }
+      state.orders = all.map(o => ({ ...o, viaName: flCourierName(o.via) }));
+    }
     else state.orders = (await bookingsInRange($('#ord-from').value, $('#ord-to').value, 'trax')).map(r => ({ ...r, status: r.cancelled ? 'Cancelled' : (r.status || 'Booked'), date: r.createdAt.replace('T', ' ') }));
     state.ordSel.clear(); renderOrders();
     if (!state.orders.length) $('#ord-empty').textContent = 'No orders in this range.';
@@ -944,7 +1051,7 @@ $('#ord-refresh').onclick = async () => {
   }), state.settings.general.printConcurrency || 4);
   renderOrders(); setTimeout(() => bar.classList.add('hidden'), 1500);
 };
-const ordItems = () => state.orders.filter(o => state.ordSel.has(o.trackingNumber)).map(o => ({ courier: o.courier, trackingNumber: o.trackingNumber, date: o.date?.slice(0, 10) }));
+const ordItems = () => state.orders.filter(o => state.ordSel.has(o.trackingNumber)).map(o => ({ courier: o.courier, trackingNumber: o.trackingNumber, date: o.date?.slice(0, 10), via: o.via }));
 $('#ord-print').onclick = () => printSlips(ordItems());
 $('#ord-sheet').onclick = () => sheets(ordItems());
 $('#ord-cancel').onclick = async () => { if (await cancelMany(ordItems())) $('#ord-load').click(); };
@@ -971,7 +1078,7 @@ function renderHistory() {
   const vis = histVisible();
   $('#hist-table thead').innerHTML = `<tr><th class="c-sel"><input type="checkbox" id="hist-all"></th>${HIST_COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr>`;
   $('#hist-table tbody').innerHTML = vis.slice(0, 5000).map(h => `<tr><td class="c-sel"><input type="checkbox" data-tn="${esc(h.trackingNumber)}" ${state.histSel.has(h.trackingNumber) ? 'checked' : ''}></td>
-    <td>${cbadge(h.courier)}</td><td><span class="tn" data-track="${esc(h.trackingNumber)}" data-courier="${h.courier}">${esc(h.trackingNumber)}</span>${h.cancelled ? ' <span class="pill red">cancelled</span>' : ''}</td>
+    <td>${cbadge(h.courier)}${h.via ? ` <span class="muted sm">${esc(flCourierName(h.via))}</span>` : ''}</td><td><span class="tn" data-track="${esc(h.trackingNumber)}" data-courier="${h.courier}">${esc(h.trackingNumber)}</span>${h.cancelled ? ' <span class="pill red">cancelled</span>' : ''}</td>
     <td>${esc(h.orderRef)}</td><td>${esc(h.customerName)}</td><td>${esc(h.customerPhone)}</td><td>${esc(h.city)}</td><td>${esc(h.cod)}</td><td>${esc(h.items)}</td>
     <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis">${esc(h.description)}</td><td>${h.status ? statusPill(h.status) : '<span class="muted">—</span>'}</td><td>${esc(new Date(h.createdAt).toLocaleString())}</td></tr>`).join('');
   $('#hist-empty').classList.toggle('hidden', vis.length > 0);
@@ -983,7 +1090,7 @@ $('#hist-table').addEventListener('change', e => { const tn = e.target.dataset.t
 $('#hist-load').onclick = loadHistory;
 $('#hist-batch').onchange = e => { state.histBatch = e.target.value; state.histSel = new Set(histVisible().map(h => h.trackingNumber)); renderHistory(); };
 $('#hist-search').addEventListener('input', e => { state.histSearch = e.target.value.trim(); renderHistory(); });
-const histItems = () => (state.histSel.size ? state.history.filter(h => state.histSel.has(h.trackingNumber)) : histVisible()).filter(h => !h.cancelled).map(h => ({ courier: h.courier, trackingNumber: h.trackingNumber, date: h.date }));
+const histItems = () => (state.histSel.size ? state.history.filter(h => state.histSel.has(h.trackingNumber)) : histVisible()).filter(h => !h.cancelled).map(h => ({ courier: h.courier, trackingNumber: h.trackingNumber, date: h.date, via: h.via }));
 $('#hist-print').onclick = () => printSlips(histItems());
 $('#hist-sheet').onclick = () => sheets(histItems());
 $('#hist-cancel').onclick = async () => { if (!state.histSel.size) return toast('Select orders to cancel', 'bad'); if (await cancelMany(histItems())) loadHistory(); };
@@ -991,10 +1098,12 @@ $('#hist-export').onclick = () => downloadCsv(`bookmax-booked-${pkToday()}.csv`,
 
 /* ---------------- Print by tracking ---------------- */
 const parseTns = () => [...new Set($('#print-list').value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean))];
-$('#print-list').addEventListener('input', () => {
-  const l = parseTns(), px = l.filter(t => courierFromTn(t) === 'postex').length, tx = l.filter(t => courierFromTn(t) === 'trax').length, unk = l.length - px - tx;
-  $('#print-count').textContent = `${px} PostEx · ${tx} Trax${unk ? ` · ${unk} not recognised` : ''}`;
-});
+function printCount() {
+  const l = parseTns(), n = c => l.filter(t => courierFromTn(t) === c).length, unk = l.length - COURIER_KEYS.reduce((a, c) => a + n(c), 0);
+  $('#print-count').textContent = `${COURIER_KEYS.map(c => `${n(c)} ${NAME[c]}`).join(' · ')}${unk ? ` · ${unk} not recognised` : ''}`;
+}
+$('#print-list').addEventListener('input', printCount);
+$('#print-digits').addEventListener('change', printCount);
 $('#print-go').onclick = () => printSlips(parseTns());
 $('#print-sheet').onclick = () => sheets(parseTns());
 

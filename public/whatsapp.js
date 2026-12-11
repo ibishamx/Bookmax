@@ -35,9 +35,9 @@ const waClean = s => String(s).replace(/[*_~`]/g, '').replace(/^[^\p{L}\p{N}+#(]
 const waHasPhone = text => { WA.PHONE.lastIndex = 0; return WA.PHONE.test(text); };
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const waLoaded = () => state.meta.postex.cities.length || state.meta.trax.cities.length;
+const waLoaded = () => COURIER_KEYS.some(c => state.meta[c].cities.length);
 const waMatch = t => matchCity(null, t)?.name || null;
-function waCityList() { return waLoaded() ? [...new Set([...state.meta.postex.cities, ...state.meta.trax.cities].map(c => c.name))] : WA.FALLBACK_CITIES; }
+function waCityList() { return waLoaded() ? [...new Set(COURIER_KEYS.flatMap(c => state.meta[c].cities).map(c => c.name))] : WA.FALLBACK_CITIES; }
 function waFindCity(text) {
   const exact = waMatch(text);
   if (exact) return exact;
@@ -192,7 +192,7 @@ function waPickCourier(o, chosen) {
   const def = state.settings?.general.defaultCourier || 'postex';
   let c = chosen || def;
   // with auto-switch (or no explicit choice) prefer a courier that delivers to the city
-  if ((!chosen || state.settings?.general.autoSwitch) && o.city && !matchCity(c, o.city) && matchCity(otherCourier(c), o.city)) c = otherCourier(c);
+  if ((!chosen || state.settings?.general.autoSwitch) && o.city && !deliversTo(c, o.city)) c = otherCouriers(c).find(x => deliversTo(x, o.city)) || c;
   return c;
 }
 
@@ -213,7 +213,7 @@ function waAnalyse() {
     if (g.defaultNotes) o.notes = o.notes ? `${o.notes} · ${g.defaultNotes}` : g.defaultNotes;
     const courier = waPickCourier(o, chosen);
     const m = matchCity(courier, o.city); if (m) o.city = m.name;
-    const card = { ...o, courier, orderRef: nextRef(), items: o.items || String(g.defaultItems || 1), _raw: b.join('\n'), _sel: true };
+    const card = { ...o, courier, ptype: defaultPtype(courier), orderRef: nextRef(), items: o.items || String(g.defaultItems || 1), _raw: b.join('\n'), _sel: true };
     card._errs = waValidate(card);
     return card;
   });
@@ -226,7 +226,7 @@ function waCardHtml(c, i) {
   const errs = Object.keys(c._errs).length;
   return `<div class="wa-card ${errs ? 'has-err' : ''}" data-i="${i}">
     <div class="wa-raw"><label class="inl"><input type="checkbox" class="wa-sel" ${c._sel ? 'checked' : ''}> <b>#${i + 1}</b> <span class="muted sm">${esc(c.orderRef)}</span></label>
-      <select class="wa-cour sm" style="margin-top:6px"><option value="postex" ${c.courier === 'postex' ? 'selected' : ''}>PostEx</option><option value="trax" ${c.courier === 'trax' ? 'selected' : ''}>Trax</option></select>
+      <select class="wa-cour sm" style="margin-top:6px">${COURIER_KEYS.map(k => `<option value="${k}" ${c.courier === k ? 'selected' : ''}>${NAME[k]}</option>`).join('')}</select>
       <pre>${esc(c._raw)}</pre></div>
     <div class="wa-fields">
       ${WA_FIELDS.map(([k, label, cls, list]) => `<label class="${cls || ''} ${c._errs[k] ? 'bad' : ''}"><span>${label} <small class="why">${c._errs[k] ? '— ' + esc(c._errs[k]) : ''}</small></span>
@@ -243,7 +243,7 @@ function waSummary() {
   const sel = state.wa.filter(c => c._sel);
   const bad = sel.filter(c => Object.keys(c._errs).length).length;
   const by = cc => sel.filter(c => c.courier === cc).length;
-  $('#wa-summary').textContent = state.wa.length ? `${state.wa.length} found · ${sel.length} selected (${by('postex')} PostEx, ${by('trax')} Trax) · ${bad} need fixing` : '';
+  $('#wa-summary').textContent = state.wa.length ? `${state.wa.length} found · ${sel.length} selected (${COURIER_KEYS.filter(k => by(k)).map(k => `${by(k)} ${NAME[k]}`).join(', ') || 'none'}) · ${bad} need fixing` : '';
   $('#wa-send').textContent = `Send ${sel.length} to booking grid →`;
 }
 function waRefreshCard(card, c) {
@@ -271,7 +271,7 @@ $('#wa-results').addEventListener('input', e => {
 $('#wa-results').addEventListener('change', e => {
   if (!e.target.classList.contains('wa-cour')) return;
   const card = e.target.closest('.wa-card'), c = state.wa[+card.dataset.i];
-  c.courier = e.target.value;
+  c.courier = e.target.value; c.ptype = defaultPtype(c.courier);
   const m = matchCity(c.courier, c.city); if (m) c.city = m.name;
   waRefreshCard(card, c);
 });
