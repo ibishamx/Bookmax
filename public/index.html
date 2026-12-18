@@ -61,7 +61,7 @@
             <label><input type="radio" name="courier" value="flaship"><span>Flaship</span></label>
           </div>
           <div class="row2">
-            <label>Order Ref *<input name="orderRef" required></label>
+            <label>Order Ref <small class="muted">(blank = automatic)</small><input name="orderRef" autocomplete="off"></label>
             <label>COD Amount (Rs)<input name="cod" type="number" min="0" step="1" value="0"></label>
           </div>
           <div class="row3">
@@ -363,6 +363,11 @@
               <label>Default items<input name="general.defaultItems" type="number" min="1"></label>
             </div>
             <label>Default remarks / order notes<input name="general.defaultNotes" placeholder="e.g. Call before delivery"></label>
+            <div class="row2">
+              <label>Order ref prefix<input name="general.refPrefix" maxlength="12" placeholder="e.g. BM-"></label>
+              <label>Next number<input name="general.refNext" type="number" min="1" step="1"></label>
+            </div>
+            <p class="muted sm"><span id="ref-preview"></span><br>Used when an order has no ref: WhatsApp orders, files without an Order Ref column, new grid rows and Single Booking. Refs already booked are skipped.</p>
             <div class="row2">
               <label>Booking speed <small class="muted">(parallel)</small><input name="general.bookingConcurrency" type="number" min="1" max="8"></label>
               <label>Print speed <small class="muted">(parallel)</small><input name="general.printConcurrency" type="number" min="1" max="8"></label>

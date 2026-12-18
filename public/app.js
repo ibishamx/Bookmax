@@ -111,6 +111,7 @@ window.addEventListener('hashchange', route);
 async function loadSettings() {
   state.settings = await api('GET', '/api/settings');
   const s = state.settings;
+  refPlaceholder();
   const active = COURIER_KEYS.filter(c => s[c].keySet);
   $('#env-badges').innerHTML = `<span class="acct">👤 ${esc(s.account || state.account || '')}</span>` + active.map(c => `<span>${cbadge(c)} <span class="badge ${s[c].env === 'test' ? 'uat' : 'live'}">${s[c].env === 'test' ? 'TEST' : 'LIVE'}</span></span>`).join('');
   const ban = $('#banner');
@@ -170,6 +171,7 @@ function fillSettings() {
   }
   $('#px-key-state').textContent = s.postex.keySet ? `saved: ${s.postex.keyMasked} (blank = keep)` : 'not set';
   $('#tx-key-state').textContent = s.trax.keySet ? `saved: ${s.trax.keyMasked} (blank = keep)` : 'not set';
+  refPreview();
   $('#fl-key-state').textContent = s.flaship.keySet ? `saved: ${s.flaship.keyMasked} (blank = keep)` : 'not set';
   $('#tx-webhook').value = s.trax.webhookUrl || '';
   $('#acct-name2').textContent = s.account || '';
@@ -196,6 +198,11 @@ $('#settings-form').addEventListener('submit', async e => {
     await Promise.all(COURIER_KEYS.map(c => loadMeta(c, before !== after || !!out[c].token || !!out[c].apiKey)));
   } catch (err) { $('#settings-msg').textContent = err.message; toast(err.message, 'bad'); }
 });
+function refPreview() {
+  const f = $('#settings-form'), p = f['general.refPrefix'].value.replace(/[^A-Za-z0-9_\-\/#.]/g, ''), n = Math.max(1, parseInt(f['general.refNext'].value, 10) || 1);
+  $('#ref-preview').textContent = `Next orders: ${p}${n}, ${p}${n + 1}, ${p}${n + 2}…`;
+}
+$('#settings-form').addEventListener('input', e => { if (/^general\.ref/.test(e.target.name || '')) refPreview(); });
 $('#settings-form').addEventListener('click', async e => {
   const t = e.target.closest('[data-test]'), r = e.target.closest('[data-reload]'), cl = e.target.closest('[data-clear]');
   if (cl) {
@@ -307,7 +314,6 @@ const FIELDS = ['courier', 'orderRef', 'customerName', 'customerPhone', 'custome
 function validate(o) {
   const e = {}, c = o.courier, s = state.settings;
   if (!NAME[c]) e.courier = 'PostEx, Trax or Flaship';
-  if (!String(o.orderRef || '').trim()) e.orderRef = 'Order ref missing';
   if (!String(o.customerName || '').trim()) e.customerName = 'Name missing';
   if (!/^03\d{9}$/.test(normalizePhone(o.customerPhone))) e.customerPhone = 'Phone must be 03xxxxxxxxx';
   if (!String(o.address || '').trim()) e.address = 'Address missing';
@@ -628,6 +634,11 @@ $('#single-courier').addEventListener('change', e => { if (e.target.name === 'co
 sf.city.addEventListener('blur', e => { const m = matchCity(sf.dataset.courier, e.target.value); if (m) e.target.value = m.name; });
 sf.customerPhone.addEventListener('blur', e => { const p = normalizePhone(e.target.value); if (p) e.target.value = p; });
 sf.addEventListener('reset', () => setTimeout(() => setSingleCourier(sf.dataset.courier), 0));
+/** "auto: BM-1001" hint in the Order Ref box */
+function refPlaceholder() {
+  const g = state.settings?.general; if (!g) return;
+  sf.orderRef.placeholder = `auto: ${g.refPrefix || ''}${g.refNext}`;
+}
 function singleOrder() {
   const o = Object.fromEntries(new FormData(sf));
   o.courier = sf.dataset.courier;
@@ -655,6 +666,7 @@ sf.addEventListener('submit', async e => {
       <span class="muted sm">${esc(rec.orderRef)} · ${esc(rec.customerName)} · ${esc(rec.city)} · Rs ${esc(rec.cod)}</span></span>
       <button class="btn sm primary" data-print="${esc(rec.trackingNumber)}" data-courier="${rec.courier}">🖨 Print</button></div>`);
     sf.reset();
+    if (!o.orderRef) { await loadSettings().catch(() => {}); refPlaceholder(); }
   } catch (err) { $('#single-err').textContent = err.message; }
   finally { btn.disabled = false; btn.textContent = 'Book Order'; }
 });
@@ -750,7 +762,7 @@ function rowHtml(r, i) {
   return `<tr data-id="${r.id}" class="${r._status}">
     <td class="c-sel"><input type="checkbox" class="rsel" ${r._sel ? 'checked' : ''}></td><td class="c-n">${i + 1}</td>
     <td class="c-cour ${r.courier}"><select data-k="courier" ${locked ? 'disabled' : ''}>${COURIER_KEYS.map(c => `<option value="${c}" ${r.courier === c ? 'selected' : ''}>${NAME[c]}</option>`).join('')}</select></td>
-    ${COLS.map(c => `<td class="${r._errs[c.key] && !locked ? 'bad' : ''}" ${r._errs[c.key] ? `title="${esc(r._errs[c.key])}"` : ''}><input data-k="${c.key}" value="${esc(r[c.key])}" ${c.list ? `list="${c.list(r)}"` : ''} ${locked ? 'readonly' : ''} style="width:${c.w}px"></td>`).join('')}
+    ${COLS.map(c => `<td class="${r._errs[c.key] && !locked ? 'bad' : ''}" ${r._errs[c.key] ? `title="${esc(r._errs[c.key])}"` : ''}><input data-k="${c.key}" value="${esc(r[c.key])}" ${c.key === 'orderRef' ? 'placeholder="auto"' : ''} ${c.list ? `list="${c.list(r)}"` : ''} ${locked ? 'readonly' : ''} style="width:${c.w}px"></td>`).join('')}
     <td class="c-st">${statusHtml(r)}</td></tr>`;
 }
 function renderBulk() {
@@ -893,9 +905,8 @@ function fromGeneric(raw) {
   }
   const missing = ['customerName', 'customerPhone', 'address', 'city'].filter(f => !map[f]);
   if (missing.length) toast('Columns not found: ' + missing.join(', ') + '. Use the template headers.', 'bad');
-  const t = Date.now().toString().slice(-6);
   return raw.filter(r => Object.values(r).some(v => String(v).trim()))
-    .map((r, i) => { const o = {}; for (const [f, h] of Object.entries(map)) o[f] = r[h]; if (!o.orderRef) o.orderRef = `R${t}-${i + 1}`; return o; });
+    .map(r => { const o = {}; for (const [f, h] of Object.entries(map)) o[f] = r[h]; return o; });
 }
 function fromShopify(raw) {
   const get = (r, n) => { const h = Object.keys(r).find(h => norm(h) === n); return h ? String(r[h] ?? '').trim() : ''; };
@@ -920,7 +931,7 @@ function fromShopify(raw) {
   });
 }
 async function markBookedEarlier() {
-  const drafts = state.rows.filter(r => r._status === 'draft');
+  const drafts = state.rows.filter(r => r._status === 'draft' && String(r.orderRef || '').trim());
   if (!drafts.length) return;
   try {
     const res = await api('POST', '/api/orders/check-duplicates', { list: drafts.map(r => ({ courier: r.courier, orderRef: r.orderRef })) });
@@ -940,7 +951,7 @@ $('#bulk-file').addEventListener('change', async e => {
     let skipped = 0, switched = 0;
     for (const d of data) {
       const r = newRow(d);
-      if (existing.has(r.courier + '|' + r.orderRef)) { skipped++; state.nextId--; continue; }
+      if (r.orderRef && existing.has(r.courier + '|' + r.orderRef)) { skipped++; state.nextId--; continue; }
       if (r._switched) switched++;
       state.rows.push(r);
     }
@@ -968,6 +979,11 @@ $('#bulk-book').onclick = async () => {
   const s = state.settings, n = c => queue.filter(r => r.courier === c).length;
   const parts = COURIER_KEYS.filter(n).map(c => `${n(c)} on ${NAME[c]} ${s[c].env === 'test' ? 'TEST' : 'LIVE'}`);
   if (!confirm(`Book ${parts.join(' and ')}?`)) return;
+  const blank = queue.filter(r => !String(r.orderRef || '').trim());
+  if (blank.length) {
+    try { const res = await api('POST', '/api/refs/reserve', { count: blank.length }); blank.forEach((r, i) => { r.orderRef = res.refs[i]; updateRowDom(r); }); state.settings.general.refNext = res.next; refPlaceholder(); saveDraft(); }
+    catch (e) { return toast('Could not create order refs: ' + e.message, 'bad'); }
+  }
   state.running = true; state.stop = false;
   const batch = 'B' + new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 19).replace(/\D/g, '');
   $('#bulk-book').disabled = true; $('#bulk-stop').classList.remove('hidden');

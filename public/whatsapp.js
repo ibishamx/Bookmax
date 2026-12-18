@@ -183,7 +183,7 @@ function waParseBlock(lines) {
 /* 3. page */
 state.wa = [];
 const WA_FIELDS = [
-  ['customerName', 'Name'], ['customerPhone', 'Phone'], ['address', 'Address', 'wide'], ['city', 'City', '', c => `dl-cities-${c.courier}`],
+  ['orderRef', 'Order Ref'], ['customerName', 'Name'], ['customerPhone', 'Phone'], ['address', 'Address', 'wide'], ['city', 'City', '', c => `dl-cities-${c.courier}`],
   ['cod', 'COD Rs'], ['items', 'Items'], ['description', 'Description', 'wide'], ['notes', 'Notes', 'wide'], ['customerEmail', 'Email', 'wide'],
 ];
 const waValidate = c => validate({ ...c, _src: 'wa', weightKg: state.settings?.general.defaultWeight || 0.5 });
@@ -204,16 +204,14 @@ function waAnalyse() {
   const d = new Date(Date.now() + 5 * 3600e3), pad = x => String(x).padStart(2, '0');
   const iso = d.toISOString();
   const stamp = `${iso.slice(2, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}-${iso.slice(11, 13)}${iso.slice(14, 16)}${iso.slice(17, 19)}`;
-  const used = new Set(state.rows.map(r => r.orderRef));
   let n = 1;
-  const nextRef = () => { let r; do { r = `WA${stamp}-${n++}`; } while (used.has(r)); used.add(r); return r; };
   const chosen = $('#wa-courier').value;
   state.wa = blocks.map(b => {
     const o = waParseBlock(b);
     if (g.defaultNotes) o.notes = o.notes ? `${o.notes} · ${g.defaultNotes}` : g.defaultNotes;
     const courier = waPickCourier(o, chosen);
     const m = matchCity(courier, o.city); if (m) o.city = m.name;
-    const card = { ...o, courier, ptype: defaultPtype(courier), orderRef: nextRef(), items: o.items || String(g.defaultItems || 1), _raw: b.join('\n'), _sel: true };
+    const card = { ...o, courier, ptype: defaultPtype(courier), orderRef: '', items: o.items || String(g.defaultItems || 1), _raw: b.join('\n'), _sel: true };
     card._errs = waValidate(card);
     return card;
   });
@@ -225,12 +223,12 @@ function waAnalyse() {
 function waCardHtml(c, i) {
   const errs = Object.keys(c._errs).length;
   return `<div class="wa-card ${errs ? 'has-err' : ''}" data-i="${i}">
-    <div class="wa-raw"><label class="inl"><input type="checkbox" class="wa-sel" ${c._sel ? 'checked' : ''}> <b>#${i + 1}</b> <span class="muted sm">${esc(c.orderRef)}</span></label>
+    <div class="wa-raw"><label class="inl"><input type="checkbox" class="wa-sel" ${c._sel ? 'checked' : ''}> <b>#${i + 1}</b> </label>
       <select class="wa-cour sm" style="margin-top:6px">${COURIER_KEYS.map(k => `<option value="${k}" ${c.courier === k ? 'selected' : ''}>${NAME[k]}</option>`).join('')}</select>
       <pre>${esc(c._raw)}</pre></div>
     <div class="wa-fields">
       ${WA_FIELDS.map(([k, label, cls, list]) => `<label class="${cls || ''} ${c._errs[k] ? 'bad' : ''}"><span>${label} <small class="why">${c._errs[k] ? '— ' + esc(c._errs[k]) : ''}</small></span>
-        <input data-k="${k}" value="${esc(c[k])}" ${list ? `list="${list(c)}"` : ''}></label>`).join('')}
+        <input data-k="${k}" value="${esc(c[k])}" ${k === 'orderRef' ? 'placeholder="auto" autocomplete="off"' : ''} ${list ? `list="${list(c)}"` : ''}></label>`).join('')}
     </div>
     <button class="x wa-del" title="Remove">×</button>
   </div>`;

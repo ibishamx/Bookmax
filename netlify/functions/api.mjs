@@ -5,7 +5,7 @@ import { HttpError, json, pdf, appSecret, clean } from '../../lib/util.mjs';
 import { loadSettings, publicSettings, updateSettings, webhookOwner } from '../../lib/settings.mjs';
 import { readSession, requireSession, sessionCookie, clearCookie, checkRate, noteFail, clearRate } from '../../lib/auth.mjs';
 import { getUser, saveUser, anyUsers, createUser, checkPassword, hashPassword, signupNeedsCode } from '../../lib/users.mjs';
-import { courierOf, getMeta, bookOrder, checkDuplicates, listBookings, markCancelled, saveStatus } from '../../lib/orders.mjs';
+import { reserveRefs, courierOf, getMeta, bookOrder, checkDuplicates, listBookings, markCancelled, saveStatus } from '../../lib/orders.mjs';
 import { store } from '../../lib/store.mjs';
 import * as postex from '../../lib/postex.mjs';
 import * as trax from '../../lib/trax.mjs';
@@ -77,6 +77,10 @@ on('GET', '/api/test/:courier', async ({ s, p }) => {
 });
 
 /* ---------------- booking ---------------- */
+on('POST', '/api/refs/reserve', async ({ req, ns }) => {
+  const b = await body(req);
+  return json(await reserveRefs(ns, Math.min(2000, Math.max(1, parseInt(b.count, 10) || 1))));
+});
 on('POST', '/api/orders', async ({ s, req, ns }) => json({ ok: true, record: await bookOrder(s, await body(req), ns) }));
 on('POST', '/api/orders/check-duplicates', async ({ req, ns }) => {
   const b = await body(req);
